@@ -8,7 +8,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 __CI_SETUP__
       - run: __INSTALL_FROZEN__
       - run: __RUN__ verify

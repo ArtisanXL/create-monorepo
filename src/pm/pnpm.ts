@@ -41,8 +41,8 @@ export function createPnpmAdapter(
       __PM_ENSURE__:
         'command -v pnpm >/dev/null || corepack enable --install-directory \\"$HOME/.local/bin\\" pnpm',
       __CI_SETUP__: [
-        "      - uses: pnpm/action-setup@v4",
-        "      - uses: actions/setup-node@v5",
+        "      - uses: pnpm/action-setup@v6",
+        "      - uses: actions/setup-node@v7",
         "        with:",
         "          node-version-file: .nvmrc",
         "          cache: pnpm",
