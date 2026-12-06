@@ -46,6 +46,11 @@ Cloudflare's unit of deployment, always written in full. A bare "worker" means o
 App, which on the `cloudflare` Runtime is itself deployed as a Cloudflare Worker.
 _Avoid_: Worker (alone), edge function
 
+**Cloudflare config**:
+The file of an App that describes how it runs as a Cloudflare Worker: its bindings, triggers and
+assets. Each App on the `cloudflare` Runtime has one.
+_Avoid_: worker config, wrangler config
+
 **Database engine**:
 The kind of database the generated repo's `db` Package targets: `postgres`, `mysql`, `sqlite` or
 `d1`. One per generated repo; the default is `postgres`. Which engines are valid depends on the
