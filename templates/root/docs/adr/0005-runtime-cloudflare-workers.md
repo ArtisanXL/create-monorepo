@@ -40,8 +40,16 @@ from bindings; it holds no long-running process.
   is generated before typecheck and gitignored.
 
 ## Deploying
-- **Agents never deploy.** The guard hook blocks the `deploy` script and mutating Wrangler commands
-  (`wrangler deploy` without `--dry-run`, `wrangler secret put`, and so on). It does not yet block
-  mutating `cf` commands, so agents run only the read-only ones.
+- **Agents never deploy.** The guard hook blocks the `deploy` script and mutating Wrangler and `cf`
+  commands (`wrangler deploy` without `--dry-run`, `wrangler secret put`, `cf deploy` without
+  `--dry-run`, `cf workers secrets update`, `cf queues` and `cf hyperdrive` writes, and so on), in
+  every invocation form. Read-only commands such as `cf workers secrets list` and `cf auth whoami`
+  stay allowed. The `cf` list is deliberately a partial list of mutating commands, not a
+  deny-by-default: other resource groups (`kv`, `d1`, `r2`, `dns`, `pages`, `workflows`, `containers`,
+  `builds`, and so on) are not guarded. `cf deploy --help` is blocked too (fail-closed). The guard
+  reads the command line statically, so aliases, variables, `echo ... | sh`, a package script named
+  `cf`, powershell/cmd wrappers, unquoted Windows backslash paths and the wrappers it does not
+  unwrap (`timeout`, `nice -n 5`, `sudo -u x`, `env -u FOO`, `env -S`, `stdbuf`, `setsid`, `npx -c`)
+  are out of its reach.
 - CI and agents run only `cf deploy --dry-run` (the `deploy:dry-run` script of each App).
 - Deploying, creating Hyperdrive configs and queues, and putting secrets are done by humans.

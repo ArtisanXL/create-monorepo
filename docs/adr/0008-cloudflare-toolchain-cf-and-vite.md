@@ -40,9 +40,16 @@ build for Workers, and `@cloudflare/vitest-plugin`. `web` already runs on `@clou
   start without one, unless `scripts/cloudflare-dev.mjs` already set it.
 - **Guard:** the Wrangler rules of ADR-0005 stay. Mutating `cf` commands are blocked the same way,
   in every invocation form, under every Runtime: `cf deploy` without `--dry-run`,
-  `cf auth login|create`, `cf workers versions|deployments|delete|triggers|secrets` writes,
-  `cf queues` and `cf hyperdrive` writes, `cf previews deploy`. The `deploy` script is still blocked
+  `cf auth login|create|logout|delete|activate|deactivate`, `cf workers versions|deployments|delete|triggers|secrets` writes,
+  `cf queues` (including consumers, subscriptions and message writes) and `cf hyperdrive` writes,
+  `cf previews deploy|delete`. The `deploy` script is still blocked
   only when the contract's Runtime is `cloudflare`. Read-only `cf` commands stay allowed.
+  The `cf` list is deliberately a partial list of mutating commands, not a deny-by-default: the other
+  resource groups (`kv`, `d1`, `r2`, `dns`, `pages`, `workflows`, `containers`, `builds`, and so on)
+  are unguarded. Unknown flags before the verb cannot hide it, and `--dry-run` counts only when it is
+  unambiguous. Indirection a static guard cannot read is out of scope: aliases, variables, `echo ... | sh`, a package script named `cf`,
+  powershell/cmd wrappers, unquoted Windows backslash paths, and wrappers the shell lexer does not unwrap
+  (`timeout`, `nice -n 5`, `sudo -u x`, `env -u FOO`, `env -S`, `stdbuf`, `setsid`, `npx -c`). `cf deploy --help` is blocked (fail-closed).
 - **Versions:** `cf`, `@cloudflare/vite-plugin` and `@cloudflare/vitest-plugin` are no longer
   resolved to `latest` at scaffold time. The generator carries one table of exact versions that
   share the same transitive dependencies (today `cf` 1.0.0-rc.7, vite plugin 2.0.0-rc.7, vitest
@@ -77,8 +84,6 @@ build for Workers, and `@cloudflare/vitest-plugin`. `web` already runs on `@clou
   they go stable.
 - Goldens, the bindings test, the guard tests, CI's e2e job and the generated ADR-0004 and ADR-0005
   texts change with this decision.
-- The `cf` guard rules described above are deferred to a follow-up (#78). Until it lands the guard
-  blocks only Wrangler commands and the `deploy` script, and the generated ADR-0005 says so.
 - The three facts left open were confirmed by running `cf` 1.0.0-rc.7 on a generated repo (see
   Confirmed facts).
 
