@@ -4,6 +4,7 @@
   "include": ["src", "*.config.ts"]
 @endif
 @if cloudflare
+  "compilerOptions": { "types": ["node", "@cloudflare/vitest-plugin/types"] },
   "include": ["src", "*.config.ts", ".cloudflare/types/index.d.ts"]
 @endif
 }

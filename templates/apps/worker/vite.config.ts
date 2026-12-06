@@ -7,7 +7,5 @@ import { defineConfig } from "vite";
 const inspectorPort = Number(process.env.CLOUDFLARE_INSPECTOR_PORT) || 9231;
 
 export default defineConfig({
-  // Vitest loads this file too; its tests run on Node, and the plugin would start a dev server that
-  // needs the Hyperdrive connection string.
-  plugins: process.env.VITEST ? [] : [cloudflare({ inspectorPort })],
+  plugins: [cloudflare({ inspectorPort })],
 });

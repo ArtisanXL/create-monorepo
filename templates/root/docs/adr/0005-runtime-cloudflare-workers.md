@@ -33,8 +33,11 @@ from bindings; it holds no long-running process.
 - **Toolchain:** `cf` and Vite. `dev`, `build`, `deploy` and `deploy:dry-run` of each App run `cf`;
   the `cloudflare.config.ts` of an App holds its bindings and triggers, and `vite.config.ts` its
   build. Local state and build output live in the gitignored `.cloudflare/` of each App.
-- **Tests:** one root Vitest config on Node. Workers types come from `cf workers types`; the file
-  (`.cloudflare/types/index.d.ts`) is generated before typecheck and gitignored.
+- **Tests:** the root Vitest config collects every project. `apps/api` and `apps/worker` have a
+  `vitest.config.ts` with `@cloudflare/vitest-plugin`, so their tests run in workerd against the
+  entry and its bindings (`queue()` and `scheduled()` included); packages, `web` and `scripts` stay
+  on Node. Workers types come from `cf workers types`; the file (`.cloudflare/types/index.d.ts`)
+  is generated before typecheck and gitignored.
 
 ## Deploying
 - **Agents never deploy.** The guard hook blocks the `deploy` script and mutating Wrangler commands

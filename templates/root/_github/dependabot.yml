@@ -1,0 +1,18 @@
+# Dependabot version updates. The Cloudflare toolchain (cf, the Vite plugin, the Vitest plugin) is
+# pinned as a set in the workspace catalog: the versions share one `miniflare`, one
+# `workerd` and one `@cloudflare/config`. The group below makes a bump touch all of
+# them in one pull request, so the set is never split. Check that the lockfile still holds one copy
+# of each before merging.
+version: 2
+updates:
+  - package-ecosystem: npm # also covers the lockfile and the catalog
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cloudflare:
+        patterns:
+          - "cf"
+          - "@cloudflare/*"
+          - "miniflare"
+          - "workerd"

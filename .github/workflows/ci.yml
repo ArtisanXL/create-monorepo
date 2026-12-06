@@ -114,6 +114,9 @@ jobs:
       - run: pnpm build
       - name: Scaffold a real repo (runs ${{ matrix.pm }} install)
         run: node dist/cli.mjs "$RUNNER_TEMP/generated" -y --pm ${{ matrix.pm }} ${{ matrix.scaffold-args }}
+      - name: Check the lockfile holds one copy of the shared Cloudflare dependencies
+        if: matrix.runtime == 'cloudflare'
+        run: node scripts/check-one-copy.mjs "$RUNNER_TEMP/generated"
       - name: Verify the generated repo
         working-directory: ${{ runner.temp }}/generated
         run: pnpm verify

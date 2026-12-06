@@ -178,6 +178,26 @@ pnpm -s lint
 # /.claude/                 OWNER
 # /.github/                 OWNER
 
+=== .github/dependabot.yml (676 bytes) ===
+# Dependabot version updates. The Cloudflare toolchain (cf, the Vite plugin, the Vitest plugin) is
+# pinned as a set in the workspace catalog: the versions share one `miniflare`, one
+# `workerd` and one `@cloudflare/config`. The group below makes a bump touch all of
+# them in one pull request, so the set is never split. Check that the lockfile still holds one copy
+# of each before merging.
+version: 2
+updates:
+  - package-ecosystem: npm # also covers the lockfile and the catalog
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cloudflare:
+        patterns:
+          - "cf"
+          - "@cloudflare/*"
+          - "miniflare"
+          - "workerd"
+
 === .github/workflows/ci.yml (435 bytes) ===
 name: CI
 on:
@@ -511,7 +531,7 @@ until their trigger condition is met and an ADR is accepted. Empty placeholder f
 3. A human runs `pnpm adr:review` (interactive; `pnpm adr:list` shows the drafts). Accepting moves the draft to `docs/adr/` under the next number and applies its `architecture.json change` (a JSON Patch) to `architecture.json` after showing the diff and asking for confirmation; if the patch does not apply, nothing changes. Rejecting asks for a reason and moves the draft to `docs/adr/rejected/`. Agents cannot run `adr:review`; `pnpm adr:check` (also part of `verify`) reports what would stop a draft from being accepted.
 4. Only then is the package/dependency added.
 
-=== docs/adr/0005-runtime-cloudflare-workers.md (1632 bytes) ===
+=== docs/adr/0005-runtime-cloudflare-workers.md (1891 bytes) ===
 # 0005. Runtime: Cloudflare Workers
 
 - Status: accepted
@@ -530,8 +550,11 @@ from bindings; it holds no long-running process.
 - **Toolchain:** `cf` and Vite. `dev`, `build`, `deploy` and `deploy:dry-run` of each App run `cf`;
   the `cloudflare.config.ts` of an App holds its bindings and triggers, and `vite.config.ts` its
   build. Local state and build output live in the gitignored `.cloudflare/` of each App.
-- **Tests:** one root Vitest config on Node. Workers types come from `cf workers types`; the file
-  (`.cloudflare/types/index.d.ts`) is generated before typecheck and gitignored.
+- **Tests:** the root Vitest config collects every project. `apps/api` and `apps/worker` have a
+  `vitest.config.ts` with `@cloudflare/vitest-plugin`, so their tests run in workerd against the
+  entry and its bindings (`queue()` and `scheduled()` included); packages, `web` and `scripts` stay
+  on Node. Workers types come from `cf workers types`; the file (`.cloudflare/types/index.d.ts`)
+  is generated before typecheck and gitignored.
 
 ## Deploying
 - **Agents never deploy.** The guard hook blocks the `deploy` script and mutating Wrangler commands

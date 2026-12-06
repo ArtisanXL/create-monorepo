@@ -32,9 +32,12 @@ build for Workers, and `@cloudflare/vitest-plugin`. `web` already runs on `@clou
   registry path moves under `.cloudflare/`. `--test-scheduled` has no equivalent; a cron is
   triggered through `/cdn-cgi/local/scheduled`.
 - **Tests:** on `cloudflare`, `apps/api` and `apps/worker` are Vitest projects using
-  `@cloudflare/vitest-plugin`, so their tests run in workerd against the entry and its bindings
-  (`queue()` and `scheduled()` included). Packages, `web` and `scripts` stay on Node, and the root
-  config still collects every project. Real Hyperdrive and Queues are still never touched.
+  `@cloudflare/vitest-plugin` (`cloudflareTest({ config: true })` in each App's `vitest.config.ts`,
+  which Vitest prefers over `vite.config.ts`), so their tests run in workerd against the entry and
+  its bindings (`queue()` and `scheduled()` included). Packages, `web` and `scripts` stay on Node,
+  and the root config still collects every project. Real Hyperdrive and Queues are still never
+  touched: the config sets a placeholder Hyperdrive connection string, because workerd refuses to
+  start without one, unless `scripts/cloudflare-dev.mjs` already set it.
 - **Guard:** the Wrangler rules of ADR-0005 stay. Mutating `cf` commands are blocked the same way,
   in every invocation form, under every Runtime: `cf deploy` without `--dry-run`,
   `cf auth login|create`, `cf workers versions|deployments|delete|triggers|secrets` writes,
@@ -48,8 +51,11 @@ build for Workers, and `@cloudflare/vitest-plugin`. `web` already runs on `@clou
   dependencies, which is why `latest` is not used.
 - **Keeping one copy:** a test in the e2e job installs a `cloudflare` generated repo and fails when
   its lockfile holds two versions of `miniflare`, `workerd`, `@cloudflare/config`,
-  `@cloudflare/build-output-utils` or `esbuild`. The generated Dependabot config groups the
-  Cloudflare packages so a bump never splits the set. The generator depends on the same pinned `cf`,
+  `@cloudflare/build-output-utils` or `esbuild` (`scripts/check-one-copy.mjs`, unit-tested in
+  `test/cloudflare-one-copy.test.ts`). It counts only the copies that `cf`, the Vite plugin and the
+  Vitest plugin reach: an unrelated tool, such as `drizzle-kit`, pins its own `esbuild`, and that
+  is not a split. A `cloudflare` generated repo with an App gets a `.github/dependabot.yml` that
+  groups the Cloudflare packages so a bump never splits the set. The generator depends on the same pinned `cf`,
   so the bindings test imports the generated Cloudflare configs instead of parsing text.
 
 ## Rejected
@@ -94,9 +100,7 @@ repo, with an empty `HOME` and no `CLOUDFLARE_API_TOKEN`.
   worktree. `cf deploy --dry-run` needs none either.
 - **Other findings.** `cf dev` forwards its arguments to the Vite dev server, so the host flag is
   `--host`, not Wrangler's `--ip`. `workerd` still has an install script, so the generated
-  `pnpm-workspace.yaml` keeps its `allowBuilds` entry (written when the catalog holds `cf`). Vitest
-  loads each App's `vite.config.ts`; for `api` and `worker` the Cloudflare plugin is skipped under
-  Vitest because it starts a dev server that needs the Hyperdrive connection string.
+  `pnpm-workspace.yaml` keeps its `allowBuilds` entry (written when the catalog holds `cf`).
   `turbo.json` caches `.cloudflare/output/**` next to `dist/**` in repos that have an App, so a
   cached `build` restores the build output; a repo without Apps keeps the Node file.
 - **`web` runs on `cf` too.** `cf dev` and `cf build` both work for `web`: they delegate to its
@@ -105,6 +109,15 @@ repo, with an empty `HOME` and no `CLOUDFLARE_API_TOKEN`.
   `dev`, `build`, `deploy` and `deploy:dry-run` scripts as `api` and `worker` (`preview` stays
   `vite preview`), and the e2e job runs `cf build` for every App. `node` output keeps
   `vite`/`vite build`.
+- **The Vitest plugin works inside `projects`.** A root `vitest run apps/api apps/worker` starts one
+  workerd per project, each with its own `cloudflare.config.ts` and bindings, and both pass; no
+  workaround is needed. Each App needs its own `vitest.config.ts`, because a `vite.config.ts` that
+  carries the Cloudflare Vite plugin would start a dev server under Vitest. The plugin needs
+  `@cloudflare/vitest-plugin/types` in the App's `tsconfig.json` for `cloudflare:test`, and a
+  Hyperdrive connection string even though no test reaches the database (the refused connection
+  logs one line from workerd). `@cloudflare/vitest-plugin` 1.10.1 pins `miniflare`
+  5.20261127.1-beta and `esbuild` 0.28.2, the same as `cf` and the Vite plugin. A lockfile also
+  holds older `esbuild` copies pulled in by `drizzle-kit`; they are outside the toolchain.
 - **The generator's own `cf`** (a devDependency, used by the bindings test) must equal
   `CLOUDFLARE_VERSIONS.cf`. A test checks it and Dependabot ignores `cf`, so it moves only with
   the table.
