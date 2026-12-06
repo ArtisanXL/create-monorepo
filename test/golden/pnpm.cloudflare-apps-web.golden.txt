@@ -178,7 +178,7 @@ pnpm -s lint
 # /.claude/                 OWNER
 # /.github/                 OWNER
 
-=== .github/dependabot.yml (676 bytes) ===
+=== .github/dependabot.yml (864 bytes) ===
 # Dependabot version updates. The Cloudflare toolchain (cf, the Vite plugin, the Vitest plugin) is
 # pinned as a set in the workspace catalog: the versions share one `miniflare`, one
 # `workerd` and one `@cloudflare/config`. The group below makes a bump touch all of
@@ -192,11 +192,12 @@ updates:
       interval: weekly
     groups:
       cloudflare:
+        # `miniflare`, `workerd` and `@cloudflare/config` are transitive and move with these.
+        # `vite` and `vitest` are left out: other tooling depends on them, and they are not part
+        # of the set that shares one copy.
         patterns:
           - "cf"
           - "@cloudflare/*"
-          - "miniflare"
-          - "workerd"
 
 === .github/workflows/ci.yml (435 bytes) ===
 name: CI

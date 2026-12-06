@@ -51,7 +51,15 @@ describe("api", () => {
 @endif
 @if cloudflare
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { ping } from "__SCOPE__/db";
+import { describe, expect, it, vi } from "vitest";
+
+// The entry builds a real client from the Hyperdrive string, but no test may depend on a TCP
+// connect (a sandbox can drop packets instead of refusing them), so the ping is replaced.
+vi.mock("__SCOPE__/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("__SCOPE__/db")>()),
+  ping: vi.fn(),
+}));
 
 const post = (body: unknown) =>
   exports.default.fetch("http://api.test/api/format-price", {
@@ -61,7 +69,14 @@ const post = (body: unknown) =>
   });
 
 describe("api", () => {
+  it("reports ok when the DB answers", async () => {
+    vi.mocked(ping).mockResolvedValueOnce(undefined as never);
+    const res = await exports.default.fetch("http://api.test/api/health");
+    expect(await res.json()).toEqual({ status: "ok", db: "up" });
+  });
+
   it("reports degraded when the DB is unreachable", async () => {
+    vi.mocked(ping).mockRejectedValueOnce(new Error("no connection"));
     const res = await exports.default.fetch("http://api.test/api/health");
     expect(await res.json()).toEqual({ status: "degraded", db: "down" });
   });

@@ -99,4 +99,9 @@ describe("one copy of the Cloudflare toolchain's shared dependencies", () => {
     expect(reachesToolchain(lockfile())).toBe(true);
     expect(reachesToolchain("lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n")).toBe(false);
   });
+
+  it("refuses a lockfile layout it does not know instead of under-walking it", () => {
+    const v10 = lockfile().replace("lockfileVersion: '9.0'", "lockfileVersion: '10.0'");
+    expect(() => findSplitCopies(v10)).toThrow(/lockfileVersion 10\.0/);
+  });
 });

@@ -179,7 +179,7 @@ pnpm -s lint
 # /.claude/                 OWNER
 # /.github/                 OWNER
 
-=== .github/dependabot.yml (676 bytes) ===
+=== .github/dependabot.yml (864 bytes) ===
 # Dependabot version updates. The Cloudflare toolchain (cf, the Vite plugin, the Vitest plugin) is
 # pinned as a set in the workspace catalog: the versions share one `miniflare`, one
 # `workerd` and one `@cloudflare/config`. The group below makes a bump touch all of
@@ -193,11 +193,12 @@ updates:
       interval: weekly
     groups:
       cloudflare:
+        # `miniflare`, `workerd` and `@cloudflare/config` are transitive and move with these.
+        # `vite` and `vitest` are left out: other tooling depends on them, and they are not part
+        # of the set that shares one copy.
         patterns:
           - "cf"
           - "@cloudflare/*"
-          - "miniflare"
-          - "workerd"
 
 === .github/workflows/ci.yml (542 bytes) ===
 name: CI
@@ -333,9 +334,17 @@ export default defineConfig({
   }
 }
 
-=== apps/api/src/app.test.ts (1215 bytes) ===
+=== apps/api/src/app.test.ts (1902 bytes) ===
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { ping } from "@acme/db";
+import { describe, expect, it, vi } from "vitest";
+
+// The entry builds a real client from the Hyperdrive string, but no test may depend on a TCP
+// connect (a sandbox can drop packets instead of refusing them), so the ping is replaced.
+vi.mock("@acme/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@acme/db")>()),
+  ping: vi.fn(),
+}));
 
 const post = (body: unknown) =>
   exports.default.fetch("http://api.test/api/format-price", {
@@ -345,7 +354,14 @@ const post = (body: unknown) =>
   });
 
 describe("api", () => {
+  it("reports ok when the DB answers", async () => {
+    vi.mocked(ping).mockResolvedValueOnce(undefined as never);
+    const res = await exports.default.fetch("http://api.test/api/health");
+    expect(await res.json()).toEqual({ status: "ok", db: "up" });
+  });
+
   it("reports degraded when the DB is unreachable", async () => {
+    vi.mocked(ping).mockRejectedValueOnce(new Error("no connection"));
     const res = await exports.default.fetch("http://api.test/api/health");
     expect(await res.json()).toEqual({ status: "degraded", db: "down" });
   });
@@ -662,7 +678,7 @@ export default defineConfig({
   }
 }
 
-=== apps/worker/src/cloudflare.test.ts (2633 bytes) ===
+=== apps/worker/src/cloudflare.test.ts (2602 bytes) ===
 import {
   createExecutionContext,
   createMessageBatch,
@@ -700,7 +716,7 @@ describe("scheduled()", () => {
 
 describe("queue()", () => {
   it("acks a message whose job runs", async () => {
-    // The Hyperdrive string points nowhere; the healthcheck reports `down` instead of throwing.
+    vi.spyOn(healthcheck, "handle").mockResolvedValue(undefined);
     const batch = createMessageBatch("jobs", [message("m1", "healthcheck")]);
     const ctx = createExecutionContext();
     await worker.queue(batch, env, ctx);

@@ -49,14 +49,17 @@ build for Workers, and `@cloudflare/vitest-plugin`. `web` already runs on `@clou
   plugin 1.10.1, all on one `miniflare` and one `@cloudflare/config`). The table is bumped as a
   set, per release, like `COMPATIBILITY_DATE`. The newest release of each package does not share
   dependencies, which is why `latest` is not used.
-- **Keeping one copy:** a test in the e2e job installs a `cloudflare` generated repo and fails when
-  its lockfile holds two versions of `miniflare`, `workerd`, `@cloudflare/config`,
-  `@cloudflare/build-output-utils` or `esbuild` (`scripts/check-one-copy.mjs`, unit-tested in
-  `test/cloudflare-one-copy.test.ts`). It counts only the copies that `cf`, the Vite plugin and the
-  Vitest plugin reach: an unrelated tool, such as `drizzle-kit`, pins its own `esbuild`, and that
-  is not a split. A `cloudflare` generated repo with an App gets a `.github/dependabot.yml` that
-  groups the Cloudflare packages so a bump never splits the set. The generator depends on the same pinned `cf`,
-  so the bindings test imports the generated Cloudflare configs instead of parsing text.
+- **Keeping one copy:** a step of the e2e job runs `scripts/check-one-copy.mjs` on the installed
+  `cloudflare` generated repo. It fails when the lockfile holds two versions of `miniflare`,
+  `workerd`, `@cloudflare/config`, `@cloudflare/build-output-utils` or `esbuild`. A unit test
+  (`test/cloudflare-one-copy.test.ts`) runs the checker on a synthetic lockfile and proves the
+  failing case. It counts only the copies that `cf`, the Vite plugin and the Vitest plugin reach:
+  an unrelated tool, such as `drizzle-kit`, pins its own `esbuild`, and that is not a split.
+- **Dependabot:** a `cloudflare` generated repo with an App gets a `.github/dependabot.yml` that
+  groups the Cloudflare packages so a bump never splits the set. A `node` repo gets no such file;
+  its output stays unchanged by design.
+- **Generator `cf`:** the generator depends on the same pinned `cf`, so the bindings test imports
+  the generated Cloudflare configs instead of parsing text.
 
 ## Rejected
 

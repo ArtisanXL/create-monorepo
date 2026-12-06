@@ -33,6 +33,13 @@ function splitKey(key) {
  * @returns {{ rootKeys: string[], edges: Map<string, string[]> }}
  */
 function readLockfile(text) {
+  // Layout assumed: pnpm lockfileVersion '9.0' (importers/snapshots, fixed indentation).
+  const versions = [...text.matchAll(/^lockfileVersion: '?([^'\s]+)'?$/gm)].map((m) => m[1]);
+  if (!versions.includes("9.0")) {
+    throw new Error(
+      `unsupported pnpm lockfileVersion ${versions.join(", ") || "(none)"}; this check reads 9.0`,
+    );
+  }
   const rootKeys = [];
   const edges = new Map();
   let section = "";

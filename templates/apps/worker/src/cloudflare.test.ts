@@ -35,7 +35,7 @@ describe("scheduled()", () => {
 
 describe("queue()", () => {
   it("acks a message whose job runs", async () => {
-    // The Hyperdrive string points nowhere; the healthcheck reports `down` instead of throwing.
+    vi.spyOn(healthcheck, "handle").mockResolvedValue(undefined);
     const batch = createMessageBatch("jobs", [message("m1", "healthcheck")]);
     const ctx = createExecutionContext();
     await worker.queue(batch, env, ctx);

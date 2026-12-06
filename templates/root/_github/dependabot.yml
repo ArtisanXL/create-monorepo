@@ -11,8 +11,9 @@ updates:
       interval: weekly
     groups:
       cloudflare:
+        # `miniflare`, `workerd` and `@cloudflare/config` are transitive and move with these.
+        # `vite` and `vitest` are left out: other tooling depends on them, and they are not part
+        # of the set that shares one copy.
         patterns:
           - "cf"
           - "@cloudflare/*"
-          - "miniflare"
-          - "workerd"
