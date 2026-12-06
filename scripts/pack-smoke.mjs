@@ -85,7 +85,7 @@ try {
   // The default Selection: files only (the repo's own CI runs the full verify on it).
   checkFiles(generate("default", ["--no-install"]), FULL_SELECTION);
 
-  // cloudflare x default Selection: files only (no install, so wrangler and workerd are not downloaded).
+  // cloudflare x default Selection: files only (no install, so cf and workerd are not downloaded).
   checkFiles(
     generate("cloudflare", ["--no-install", "--runtime", "cloudflare"]),
     FULL_SELECTION,

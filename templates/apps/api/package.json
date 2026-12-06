@@ -12,11 +12,11 @@
     "typecheck": "tsc -p ."
 @endif
 @if cloudflare
-    "dev": "wrangler dev",
-    "build": "wrangler deploy --dry-run --outdir dist",
-    "deploy": "wrangler deploy",
-    "deploy:dry-run": "wrangler deploy --dry-run",
-    "typecheck": "wrangler types && tsc -p ."
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "deploy:dry-run": "cf deploy --dry-run",
+    "typecheck": "cf workers types && tsc -p ."
 @endif
   },
   "dependencies": {
@@ -34,6 +34,10 @@
   "devDependencies": { "tsdown": "catalog:", "tsx": "catalog:" }
 @endif
 @if cloudflare
-  "devDependencies": { "wrangler": "catalog:" }
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:",
+    "cf": "catalog:",
+    "vite": "catalog:"
+  }
 @endif
 }

@@ -1,6 +1,6 @@
 # 8. Cloudflare toolchain: `cf`, Vite and the Workers Vitest plugin replace Wrangler
 
-Status: proposed (2026-12-06)
+Status: accepted (2026-12-06)
 
 Partially supersedes ADR-0005 ("Dev", "Deploy", "Templates" and "Tests" sections). Everything else
 in ADR-0005 stands.
@@ -68,5 +68,43 @@ build for Workers, and `@cloudflare/vitest-plugin`. `web` already runs on `@clou
   they go stable.
 - Goldens, the bindings test, the guard tests, CI's e2e job and the generated ADR-0004 and ADR-0005
   texts change with this decision.
-- e2e must confirm where `cf` keeps local state, that `cf deploy` builds by itself, and that
-  `cf workers types` needs no login.
+- The `cf` guard rules described above are deferred to a follow-up (#78). Until it lands the guard
+  blocks only Wrangler commands and the `deploy` script, and the generated ADR-0005 says so.
+- The three facts left open were confirmed by running `cf` 1.0.0-rc.7 on a generated repo (see
+  Confirmed facts).
+
+## Confirmed facts
+
+Checked with `cf` 1.0.0-rc.7 and `@cloudflare/vite-plugin` 2.0.0-rc.7 on a generated `cloudflare`
+repo, with an empty `HOME` and no `CLOUDFLARE_API_TOKEN`.
+
+- **Local state** lives in `.cloudflare/state/v3` next to the `cloudflare.config.ts` of each App
+  (`apps/<app>/.cloudflare/state/v3`), shared by `cf dev` and the Vite plugin; `--persist-to`
+  moves it. The same `.cloudflare/` holds `types/index.d.ts` and `output/v1/` (the build output).
+  The dev registry stays a repo-root path set by `scripts/cloudflare-dev.mjs`:
+  `.cloudflare/dev-registry`. Everything is covered by one `.cloudflare` line in `.gitignore`.
+  State leaves empty folders (`state/v3/do`), so the generated arch check skips `.cloudflare` in
+  repos that have an App; without that, `verify` fails after the first `cf dev`.
+- **`cf deploy` builds by itself.** With `.cloudflare/` removed, `cf deploy --dry-run` runs the
+  Vite build of the App, then validates the bindings and exits. A separate `cf build` is not
+  needed before it; CI still runs `build` first so a build failure and a deploy failure are told
+  apart. `--prebuilt` skips the build.
+- **`cf workers types` needs no login.** It evaluates `cloudflare.config.ts` and writes
+  `.cloudflare/types/index.d.ts` without credentials, so `typecheck` runs in CI and in a fresh
+  worktree. `cf deploy --dry-run` needs none either.
+- **Other findings.** `cf dev` forwards its arguments to the Vite dev server, so the host flag is
+  `--host`, not Wrangler's `--ip`. `workerd` still has an install script, so the generated
+  `pnpm-workspace.yaml` keeps its `allowBuilds` entry (written when the catalog holds `cf`). Vitest
+  loads each App's `vite.config.ts`; for `api` and `worker` the Cloudflare plugin is skipped under
+  Vitest because it starts a dev server that needs the Hyperdrive connection string.
+  `turbo.json` caches `.cloudflare/output/**` next to `dist/**` in repos that have an App, so a
+  cached `build` restores the build output; a repo without Apps keeps the Node file.
+- **`web` runs on `cf` too.** `cf dev` and `cf build` both work for `web`: they delegate to its
+  Vite config, `cf dev` forwards `--host`, `--port` and `--strictPort`, and `cf build` writes the
+  same `.cloudflare/output/v1` that `cf deploy` uploads. So on `cloudflare`, `web` has the same
+  `dev`, `build`, `deploy` and `deploy:dry-run` scripts as `api` and `worker` (`preview` stays
+  `vite preview`), and the e2e job runs `cf build` for every App. `node` output keeps
+  `vite`/`vite build`.
+- **The generator's own `cf`** (a devDependency, used by the bindings test) must equal
+  `CLOUDFLARE_VERSIONS.cf`. A test checks it and Dependabot ignores `cf`, so it moves only with
+  the table.

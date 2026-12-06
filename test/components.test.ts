@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  CLOUDFLARE_VERSIONS,
   closureOf,
   componentsNeededBy,
   contextOf,
@@ -126,5 +128,12 @@ describe("Runtime support", () => {
     expect(isGenerated("scripts/cloudflare-dev.mjs", webOnly)).toBe(false);
     const none = contextOf({ apps: [], packages: ["db"] }, "cloudflare");
     expect(isGenerated("scripts/cloudflare-dev.mjs", none)).toBe(false);
+  });
+});
+
+describe("Cloudflare toolchain versions (ADR-0008)", () => {
+  it("keeps the generator's own cf devDependency equal to the table, so the bindings test imports what it generates", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    expect(pkg.devDependencies.cf).toBe(CLOUDFLARE_VERSIONS.cf);
   });
 });

@@ -27,7 +27,7 @@ const SOURCE_RE = /\.(ts|tsx|mts|cts|js|mjs|jsx)$/;
 function entriesOf(dir, out = []) {
   if (!existsSync(dir)) return out;
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === "node_modules" || e.name === "dist" || e.name === ".turbo") continue;
+    if (__ARCH_SKIPPED__) continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (readdirSync(p).length === 0) out.push({ path: rel(p), kind: "emptyDir" });

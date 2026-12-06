@@ -4,6 +4,6 @@
   "include": ["src", "*.config.ts"]
 @endif
 @if cloudflare
-  "include": ["src", "worker-configuration.d.ts"]
+  "include": ["src", "*.config.ts", ".cloudflare/types/index.d.ts"]
 @endif
 }

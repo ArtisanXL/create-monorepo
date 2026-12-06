@@ -59,13 +59,42 @@ export const DEFAULT_RUNTIME: Runtime = "node";
 export const isRuntime = (s: string): s is Runtime => (RUNTIMES as readonly string[]).includes(s);
 
 /**
- * The `compatibility_date` written into every `wrangler.jsonc`. A constant of the generator,
+ * The `compatibilityDate` written into every `cloudflare.config.ts`. A constant of the generator,
  * bumped per release: not the scaffold date, so goldens stay deterministic and a generated repo
  * never gets a date newer than the workerd its install resolves.
  */
 export const COMPATIBILITY_DATE = "2026-11-01";
 
-/** The Hyperdrive binding name in `wrangler.jsonc`, the entry and `loadEnv`. */
+/**
+ * Exact versions of the Cloudflare toolchain packages (ADR-0008). They share one `miniflare`,
+ * `workerd` and `@cloudflare/config`, which the newest release of each package does not, so they
+ * are never resolved to `latest`. Bumped as a set, per release, like `COMPATIBILITY_DATE`.
+ */
+export const CLOUDFLARE_VERSIONS: Readonly<Record<string, string>> = {
+  cf: "1.0.0-rc.7",
+  "@cloudflare/vite-plugin": "2.0.0-rc.7",
+};
+
+/** The pinned version of a Cloudflare toolchain package, `undefined` for any other package. */
+export const cloudflareVersionOf = (pkg: string): string | undefined =>
+  Object.hasOwn(CLOUDFLARE_VERSIONS, pkg) ? CLOUDFLARE_VERSIONS[pkg] : undefined;
+
+/**
+ * The folders the generated arch check does not enter below a Component. `cf` keeps local state
+ * (with empty folders), types and build output in `.cloudflare/` of each App, so a Cloudflare
+ * repo with an App skips it.
+ */
+export function archSkippedFolders({ closure, runtime }: ResolutionContext): string[] {
+  const hasApp = APP_NAMES.some((a) => closure.has(a));
+  return [
+    "node_modules",
+    "dist",
+    ".turbo",
+    ...(runtime === "cloudflare" && hasApp ? [".cloudflare"] : []),
+  ];
+}
+
+/** The Hyperdrive binding name in every Cloudflare config, the entry and `loadEnv`. */
 export const HYPERDRIVE_BINDING = "HYPERDRIVE";
 
 /** What block resolution, file inclusion and ownership checks read: the Closure and the Runtime. */
@@ -112,7 +141,7 @@ const OWNED_FILES: Readonly<Record<string, ComponentName>> = {
 
 /**
  * Template files that exist when any one of these Components is in the Closure: the dev wrapper
- * serves every App that runs on `wrangler dev`.
+ * serves every App that runs on `cf dev`.
  */
 const OWNED_BY_ANY: Readonly<Record<string, readonly ComponentName[]>> = {
   "scripts/cloudflare-dev.mjs": ["api", "worker"],
@@ -134,14 +163,16 @@ export function componentsNeededBy(dest: string): ComponentName[] {
  * above, no path has two writers.
  */
 export const RUNTIME_OWNED_FILES: Readonly<Record<string, Runtime>> = {
-  "apps/api/wrangler.jsonc": "cloudflare",
+  "apps/api/cloudflare.config.ts": "cloudflare",
+  "apps/api/vite.config.ts": "cloudflare",
   "apps/api/src/cloudflare.ts": "cloudflare",
   "apps/api/src/server.ts": "node",
   "apps/api/tsdown.config.ts": "node",
-  "apps/web/wrangler.jsonc": "cloudflare",
+  "apps/web/cloudflare.config.ts": "cloudflare",
   "apps/web/src/worker.ts": "cloudflare",
   "apps/api/.dev.vars.example": "cloudflare",
-  "apps/worker/wrangler.jsonc": "cloudflare",
+  "apps/worker/cloudflare.config.ts": "cloudflare",
+  "apps/worker/vite.config.ts": "cloudflare",
   "apps/worker/src/cloudflare.ts": "cloudflare",
   "apps/worker/src/worker.ts": "node",
   "apps/worker/tsdown.config.ts": "node",

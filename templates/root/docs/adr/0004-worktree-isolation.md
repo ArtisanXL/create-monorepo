@@ -13,7 +13,7 @@ Sharing one database or fixed ports between them causes collisions.
   pg-boss stores its queue in the same database, so jobs are isolated too.
 @endif
 @if worker cloudflare
-  The worker's local queue lives in this checkout's `.wrangler` state, so jobs are isolated too.
+  The worker's local queue lives in this checkout's `.cloudflare` state, so jobs are isolated too.
 @endif
 - `scripts/worktree.mjs` (`__RUN__ worktree:setup|teardown|info|gc`) writes `.env` (copied from the
   source checkout, only isolated keys rewritten, placeholder secrets generated), creates the

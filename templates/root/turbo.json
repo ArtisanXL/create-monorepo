@@ -1,7 +1,11 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "tasks": {
+@if cloudflare api|web|worker
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".cloudflare/output/**"] },
+@else
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+@endif
     "typecheck": { "dependsOn": ["^typecheck"] },
     "dev": { "cache": false, "persistent": true }
   }

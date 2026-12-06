@@ -52,9 +52,9 @@ allowBuilds:
   });
 });
 
-it("pnpm allows workerd's build script only when the catalog contains wrangler", () => {
-  const withWrangler = pnpm.renderFiles({ typescript: "~5.0.0", wrangler: "^4.0.0" });
-  expect(withWrangler["pnpm-workspace.yaml"]).toContain(
+it("pnpm allows workerd's build script only when the catalog contains cf", () => {
+  const withCf = pnpm.renderFiles({ typescript: "~5.0.0", cf: "1.0.0-rc.7" });
+  expect(withCf["pnpm-workspace.yaml"]).toContain(
     "allowBuilds:\n  esbuild: true\n  workerd: true\n",
   );
   expect(pnpm.renderFiles({ typescript: "~5.0.0" })["pnpm-workspace.yaml"]).not.toContain(

@@ -1,4 +1,4 @@
-/** Runs first for /api/* (see wrangler.jsonc) and hands the request to the api Worker. */
+/** Runs first for /api/* (see cloudflare.config.ts) and hands the request to the api Worker. */
 interface Env {
   API: { fetch(request: Request): Promise<Response> };
 }
