@@ -2346,7 +2346,7 @@ function toolArgLists(c, isTool) {
   // `node node_modules/.bin/cf deploy` and `sh node_modules/.bin/cf deploy` run the tool through an interpreter;
   // an interpreter may also run the tool's script file (`cf.js`, `cf.mjs`, `cf.cjs`).
   const viaInterpreter = /^(?:node|nodejs|bun|deno|tsx)$/.test(c.name) || SHELL_NAME.test(c.name);
-  // Windows shims (`pnpm.cmd`, `npx.exe`) are runners and launchers too.
+  // Windows shims (`yarn.cmd`, `npx.exe`) are runners and launchers too.
   const runner = c.name.replace(/\.(?:cmd|exe|ps1)$/i, "");
   if (!direct && !viaInterpreter && !RUNNERS.includes(runner) && !LAUNCHERS.includes(runner)) return [];
   const dropDashes = (args) => (args[0]?.text === "--" ? args.slice(1) : args);
