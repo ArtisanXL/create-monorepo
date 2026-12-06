@@ -1,0 +1,72 @@
+# 8. Cloudflare toolchain: `cf`, Vite and the Workers Vitest plugin replace Wrangler
+
+Status: proposed (2026-12-06)
+
+Partially supersedes ADR-0005 ("Dev", "Deploy", "Templates" and "Tests" sections). Everything else
+in ADR-0005 stands.
+
+## Context
+
+ADR-0005 builds every App of a `cloudflare` generated repo on Wrangler: `wrangler.jsonc`,
+`wrangler dev|deploy|types`, and a Node-only root Vitest config with the Workers pool Deferred.
+Cloudflare now ships the `cf` CLI (1.0 release candidate) with `cloudflare.config.ts`, a Vite-based
+build for Workers, and `@cloudflare/vitest-plugin`. `web` already runs on `@cloudflare/vite-plugin`;
+`api` and `worker` are the only Apps still on Wrangler's own bundler.
+
+## Decision
+
+- **Scope:** only the `cloudflare` Runtime changes. A `node` generated repo is byte-identical.
+- **Wrangler is removed.** No `package.json`, catalog entry or script of a generated repo names it
+  (unless `cf` brings it in transitively). `wrangler.jsonc` becomes a **Cloudflare config**,
+  `cloudflare.config.ts`, for `api`, `worker` and `web`.
+- **Vite for every App.** `api` and `worker` get a `vite.config.ts` with `@cloudflare/vite-plugin`,
+  as `web` has. `cf` picks the Vite bundler from that dependency. Scripts: `dev` = `cf dev`,
+  `build` = `cf build`, `deploy` = `cf deploy`, `deploy:dry-run` = `cf deploy --dry-run`,
+  `typecheck` = `cf workers types && tsc -p .`. `.cloudflare/` is gitignored; `.wrangler` and
+  `worker-configuration.d.ts` are no longer generated.
+- **Dev:** `scripts/cloudflare-dev.mjs` stays. `CLOUDFLARE_DEV_REGISTRY_PATH` and
+  `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>` are still honoured, so per-worktree
+  isolation is unchanged. Hyperdrive's `dev.connectionString` is not written to the config, because
+  the config is committed and cannot be per worktree. The `--inspector-port` flag logic goes; every
+  `vite.config.ts` passes `CLOUDFLARE_INSPECTOR_PORT` to `cloudflare({ inspectorPort })`. The
+  registry path moves under `.cloudflare/`. `--test-scheduled` has no equivalent; a cron is
+  triggered through `/cdn-cgi/local/scheduled`.
+- **Tests:** on `cloudflare`, `apps/api` and `apps/worker` are Vitest projects using
+  `@cloudflare/vitest-plugin`, so their tests run in workerd against the entry and its bindings
+  (`queue()` and `scheduled()` included). Packages, `web` and `scripts` stay on Node, and the root
+  config still collects every project. Real Hyperdrive and Queues are still never touched.
+- **Guard:** the Wrangler rules of ADR-0005 stay. Mutating `cf` commands are blocked the same way,
+  in every invocation form, under every Runtime: `cf deploy` without `--dry-run`,
+  `cf auth login|create`, `cf workers versions|deployments|delete|triggers|secrets` writes,
+  `cf queues` and `cf hyperdrive` writes, `cf previews deploy`. The `deploy` script is still blocked
+  only when the contract's Runtime is `cloudflare`. Read-only `cf` commands stay allowed.
+- **Versions:** `cf`, `@cloudflare/vite-plugin` and `@cloudflare/vitest-plugin` are no longer
+  resolved to `latest` at scaffold time. The generator carries one table of exact versions that
+  share the same transitive dependencies (today `cf` 1.0.0-rc.7, vite plugin 2.0.0-rc.7, vitest
+  plugin 1.10.1, all on one `miniflare` and one `@cloudflare/config`). The table is bumped as a
+  set, per release, like `COMPATIBILITY_DATE`. The newest release of each package does not share
+  dependencies, which is why `latest` is not used.
+- **Keeping one copy:** a test in the e2e job installs a `cloudflare` generated repo and fails when
+  its lockfile holds two versions of `miniflare`, `workerd`, `@cloudflare/config`,
+  `@cloudflare/build-output-utils` or `esbuild`. The generated Dependabot config groups the
+  Cloudflare packages so a bump never splits the set. The generator depends on the same pinned `cf`,
+  so the bindings test imports the generated Cloudflare configs instead of parsing text.
+
+## Rejected
+
+- **pnpm `overrides` to force one `miniflare`:** it hides the mismatch and runs an untested pairing.
+- **Wrangler bundler for `api` and `worker`:** it keeps Wrangler, and `cf` then needs a second,
+  experimental config file.
+- **`dev.connectionString` in the config for Hyperdrive:** it cannot differ per worktree.
+- **Keeping only the Node Vitest config:** it cannot catch a Node-only API under `nodejs_compat`.
+
+## Consequences
+
+- This is a breaking change to `cloudflare` output (0.6.0). Existing generated repos keep
+  Wrangler until regenerated.
+- `cf` 1.0 and the Vite plugin 2.0 are release candidates. The pinned set is bumped by hand when
+  they go stable.
+- Goldens, the bindings test, the guard tests, CI's e2e job and the generated ADR-0004 and ADR-0005
+  texts change with this decision.
+- e2e must confirm where `cf` keeps local state, that `cf deploy` builds by itself, and that
+  `cf workers types` needs no login.
