@@ -541,7 +541,7 @@ describe("standalone web as a static-assets Cloudflare Worker (ADR-0005)", () =>
     expect(await repo.read("apps/web/vite.config.ts")).toContain("persistState: false");
     expect(await (await node()).read("apps/web/vite.config.ts")).not.toMatch(/cloudflare/);
     const pkg = await repo.json("apps/web/package.json");
-    expect(pkg.scripts.dev).toBe("vite");
+    expect(pkg.scripts.dev).toBe("cf dev");
     expect(pkg.devDependencies["@cloudflare/vite-plugin"]).toBe("catalog:");
     expect(pkg.devDependencies.cf).toBe("catalog:");
     expect(pkg.devDependencies.wrangler).toBeUndefined();
@@ -554,6 +554,9 @@ describe("standalone web as a static-assets Cloudflare Worker (ADR-0005)", () =>
   it("ignores cf's local state and build output so biome and the arch check skip them", async () => {
     expect(await (await cf()).read(".gitignore")).toMatch(/^\.cloudflare$/m);
     expect(await (await node()).read(".gitignore")).not.toContain(".cloudflare");
+    // `cf build` writes its output there, so turbo caches it.
+    expect(await (await cf()).read("turbo.json")).toContain(".cloudflare/output/**");
+    expect(await (await node()).read("turbo.json")).not.toContain(".cloudflare");
     // cf leaves empty folders under .cloudflare/state, which the arch check would reject.
     expect(await (await cf()).read("scripts/arch-check.mjs")).toContain('".cloudflare"');
     expect(await (await node()).read("scripts/arch-check.mjs")).not.toContain(".cloudflare");
@@ -562,7 +565,7 @@ describe("standalone web as a static-assets Cloudflare Worker (ADR-0005)", () =>
   it("has build, deploy and dry-run scripts, and the dry-run in the generated CI", async () => {
     const repo = await cf();
     const pkg = await repo.json("apps/web/package.json");
-    expect(pkg.scripts.build).toBe("vite build");
+    expect(pkg.scripts.build).toBe("cf build");
     expect(pkg.scripts.deploy).toBe("cf deploy");
     expect(pkg.scripts["deploy:dry-run"]).toBe("cf deploy --dry-run");
     expect(await repo.read(".github/workflows/ci.yml")).toContain("@acme/web deploy:dry-run");

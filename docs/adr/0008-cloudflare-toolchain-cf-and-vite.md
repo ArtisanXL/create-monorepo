@@ -1,6 +1,6 @@
 # 8. Cloudflare toolchain: `cf`, Vite and the Workers Vitest plugin replace Wrangler
 
-Status: proposed (2026-12-06)
+Status: accepted (2026-12-06)
 
 Partially supersedes ADR-0005 ("Dev", "Deploy", "Templates" and "Tests" sections). Everything else
 in ADR-0005 stands.
@@ -95,5 +95,14 @@ repo, with an empty `HOME` and no `CLOUDFLARE_API_TOKEN`.
   `pnpm-workspace.yaml` keeps its `allowBuilds` entry (written when the catalog holds `cf`). Vitest
   loads each App's `vite.config.ts`; for `api` and `worker` the Cloudflare plugin is skipped under
   Vitest because it starts a dev server that needs the Hyperdrive connection string.
-  `turbo.json` is shared by both Runtimes and still caches `dist/**`, so a cached `build` does not
-  restore `.cloudflare/output`.
+  `turbo.json` caches `.cloudflare/output/**` next to `dist/**` in repos that have an App, so a
+  cached `build` restores the build output; a repo without Apps keeps the Node file.
+- **`web` runs on `cf` too.** `cf dev` and `cf build` both work for `web`: they delegate to its
+  Vite config, `cf dev` forwards `--host`, `--port` and `--strictPort`, and `cf build` writes the
+  same `.cloudflare/output/v1` that `cf deploy` uploads. So on `cloudflare`, `web` has the same
+  `dev`, `build`, `deploy` and `deploy:dry-run` scripts as `api` and `worker` (`preview` stays
+  `vite preview`), and the e2e job runs `cf build` for every App. `node` output keeps
+  `vite`/`vite build`.
+- **The generator's own `cf`** (a devDependency, used by the bindings test) must equal
+  `CLOUDFLARE_VERSIONS.cf`. A test checks it and Dependabot ignores `cf`, so it moves only with
+  the table.

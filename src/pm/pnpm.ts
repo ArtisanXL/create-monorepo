@@ -24,7 +24,7 @@ ${entries}
 # Packages allowed to run install scripts
 allowBuilds:
   esbuild: true
-${"cf" in catalog ? "  workerd: true\n" : ""}`;
+${Object.hasOwn(catalog, "cf") ? "  workerd: true\n" : ""}`;
 }
 
 export function createPnpmAdapter(

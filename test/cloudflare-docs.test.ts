@@ -1,7 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  FULL_SELECTION,
   HYPERDRIVE_BINDING,
   JOB_QUEUE_ADR,
   type Runtime,
@@ -18,7 +19,7 @@ async function generate(selection: Selection, runtime: Runtime) {
   const { dir, cleanup } = await scaffoldFixture({ selection, runtime });
   cleanups.push(cleanup);
   const read = (rel: string) => readFile(join(dir, rel), "utf8");
-  return { read, arch: async () => JSON.parse(await read("architecture.json")) };
+  return { dir, read, arch: async () => JSON.parse(await read("architecture.json")) };
 }
 
 const API: Selection = { apps: ["api"], packages: [] };
@@ -119,5 +120,36 @@ describe("CLAUDE.md block, cloudflare variant", () => {
     expect(await (await generate(API, "node")).read("CLAUDE.md")).not.toMatch(/wrangler|deploy/i);
     const lib = await (await generate(LIBRARY, "cloudflare")).read("CLAUDE.md");
     expect(lib).not.toMatch(/wrangler|deploy/i);
+  });
+});
+
+describe("no Wrangler left in a generated cloudflare repo", () => {
+  async function walk(root: string, rel = ""): Promise<string[]> {
+    const out: string[] = [];
+    for (const e of await readdir(join(root, rel), { withFileTypes: true })) {
+      if (e.name === ".git") continue;
+      const p = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) out.push(...(await walk(root, p)));
+      else out.push(p);
+    }
+    return out;
+  }
+
+  it("names it only in the guard rules and in the guard sentence of the generated ADR-0005", async () => {
+    const repo = await generate(FULL_SELECTION, "cloudflare");
+    const hits: string[] = [];
+    for (const file of await walk(repo.dir)) {
+      if (file === "scripts/guard-rules.mjs") continue;
+      const lines = (await repo.read(file)).split("\n");
+      lines.forEach((line, i) => {
+        if (/wrangler/i.test(line))
+          hits.push(`${file}:${i + 1}: ${line.trim().replace(/^- /, "")}`);
+      });
+    }
+    // The guard blocks mutating Wrangler commands on purpose; nothing else mentions it.
+    expect(hits.map((h) => h.split(":")[0])).toEqual([ADR, ADR]);
+    const guard =
+      (await repo.read(ADR)).match(/\*\*Agents never deploy\.\*\*[\s\S]*?\n- /)?.[0] ?? "";
+    for (const hit of hits) expect(guard, hit).toContain(hit.split(": ").slice(1).join(": "));
   });
 });

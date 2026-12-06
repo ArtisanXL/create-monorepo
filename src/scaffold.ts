@@ -5,8 +5,8 @@ import { resolveBlocks } from "./blocks.ts";
 import { claudeBlockHash, hasBlock, upsertBlock } from "./claude-md.ts";
 import {
   archSkippedFolders,
-  CLOUDFLARE_VERSIONS,
   COMPATIBILITY_DATE,
+  cloudflareVersionOf,
   contextOf,
   FULL_SELECTION,
   HYPERDRIVE_BINDING,
@@ -55,7 +55,7 @@ export function fillTemplate(text: string, values: Values): string {
 }
 
 function toRange(pkg: string, version: string): string {
-  if (pkg in CLOUDFLARE_VERSIONS) return version;
+  if (cloudflareVersionOf(pkg) !== undefined) return version;
   return `${pkg === "typescript" ? "~" : "^"}${version}`;
 }
 
@@ -118,8 +118,8 @@ export interface Gathered {
   /** Target paths that already exist (destinations, the adapter files). */
   existing: ReadonlySet<string>;
   existingClaudeMd: string | undefined;
-  /** Folders the generated arch check skips; the base set when absent. */
-  archSkipped?: readonly string[];
+  /** Folders the generated arch check skips (`archSkippedFolders`). */
+  archSkipped: readonly string[];
   /** Registry versions; only resolved when the adapter files or the catalog file are going to be written. */
   versions: Readonly<Record<string, string>> | undefined;
 }
@@ -184,7 +184,7 @@ export async function gather(
     // The Cloudflare toolchain comes from the generator's table of exact versions (ADR-0008).
     const names = catalogPackagesOf(templates).filter((p) => p !== "@types/node");
     const resolved = await Promise.all(
-      names.map((p) => CLOUDFLARE_VERSIONS[p] ?? deps.resolveVersion(p)),
+      names.map((p) => cloudflareVersionOf(p) ?? deps.resolveVersion(p)),
     );
     versions = {};
     names.forEach((p, i) => {
@@ -241,12 +241,7 @@ export function plan(g: Gathered): Plan {
     ["__CATALOG_FILE__", pm.catalogFile],
     ["__COMPATIBILITY_DATE__", COMPATIBILITY_DATE],
     ["__HYPERDRIVE_BINDING__", HYPERDRIVE_BINDING],
-    [
-      "__ARCH_SKIPPED__",
-      (g.archSkipped ?? ["node_modules", "dist", ".turbo"])
-        .map((n) => `e.name === "${n}"`)
-        .join(" || "),
-    ],
+    ["__ARCH_SKIPPED__", g.archSkipped.map((n) => `e.name === "${n}"`).join(" || ")],
     ...(Object.entries(pm.tokens) as [string, string][]),
   ];
   const block = fillTemplate(g.blockText, baseValues);

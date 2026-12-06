@@ -37,7 +37,7 @@ async function cloudflareRepo(selection: Selection, dbPrefix?: string) {
     ...(dbPrefix ? { dbPrefix } : {}),
   });
   cleanups.push(cleanup);
-  await symlink(GENERATOR_MODULES, join(dir, "node_modules"), "dir");
+  await symlink(GENERATOR_MODULES, join(dir, "node_modules"), "junction");
   const read = (rel: string) => readFile(join(dir, rel), "utf8");
   const configs: Record<string, Config> = {};
   for (const app of await readdir(join(dir, "apps"))) {

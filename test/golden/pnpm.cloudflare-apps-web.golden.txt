@@ -280,8 +280,8 @@ export default defineConfig({
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "cf dev",
+    "build": "cf build",
     "preview": "vite preview",
     "deploy": "cf deploy",
     "deploy:dry-run": "cf deploy --dry-run",
@@ -327,14 +327,14 @@ createRoot(root).render(
   "include": ["src", "vite.config.ts", "cloudflare.config.ts"]
 }
 
-=== apps/web/vite.config.ts (772 bytes) ===
+=== apps/web/vite.config.ts (771 bytes) ===
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// Without an explicit port the plugin probes for one starting at 9229, and
-// loses the race against Workers started at the same moment. scripts/cloudflare-dev.mjs sets this
-// per dev server; the fallback keeps a plain `vite` run on a port of its own.
+// Without an explicit port the plugin probes for one starting at 9229 and loses the race against
+// Workers started at the same moment. scripts/cloudflare-dev.mjs sets this per dev server; the
+// fallback keeps a plain `vite` run on a port of its own.
 const inspectorPort = Number(process.env.CLOUDFLARE_INSPECTOR_PORT) || 9232;
 
 export default defineConfig({
@@ -511,7 +511,7 @@ until their trigger condition is met and an ADR is accepted. Empty placeholder f
 3. A human runs `pnpm adr:review` (interactive; `pnpm adr:list` shows the drafts). Accepting moves the draft to `docs/adr/` under the next number and applies its `architecture.json change` (a JSON Patch) to `architecture.json` after showing the diff and asking for confirmation; if the patch does not apply, nothing changes. Rejecting asks for a reason and moves the draft to `docs/adr/rejected/`. Agents cannot run `adr:review`; `pnpm adr:check` (also part of `verify`) reports what would stop a draft from being accepted.
 4. Only then is the package/dependency added.
 
-=== docs/adr/0005-runtime-cloudflare-workers.md (1588 bytes) ===
+=== docs/adr/0005-runtime-cloudflare-workers.md (1632 bytes) ===
 # 0005. Runtime: Cloudflare Workers
 
 - Status: accepted
@@ -521,23 +521,22 @@ This repo targets Cloudflare Workers. A Worker handles requests or events and re
 from bindings; it holds no long-running process.
 
 ## Decision
-- Every App is its own Cloudflare Worker with a `cloudflare.config.ts` (its **Cloudflare config**). The repo has one Runtime; it is
-  recorded as `"runtime": "cloudflare"` in `architecture.json`.
+- Every App is its own Cloudflare Worker with a `cloudflare.config.ts` (its **Cloudflare config**).
+  The repo has one Runtime; it is recorded as `"runtime": "cloudflare"` in `architecture.json`.
 - Every Cloudflare config sets the `nodejs_compat` flag (postgres.js needs it) and a
   `compatibilityDate` that the generator pins per release.
 - **UI:** `web` serves its static assets in SPA mode.
 - **Env:** `loadEnv(source)` reads the binding `env` on Cloudflare, not `process.env`.
-- **Toolchain:** `cf` and Vite. `dev`, `build`, `deploy` and
-  `deploy:dry-run` of each App run `cf`; the `cloudflare.config.ts` of an App holds its bindings and
-  triggers, and `vite.config.ts` its build. Local state and build output live in the gitignored
-  `.cloudflare/` of each App.
+- **Toolchain:** `cf` and Vite. `dev`, `build`, `deploy` and `deploy:dry-run` of each App run `cf`;
+  the `cloudflare.config.ts` of an App holds its bindings and triggers, and `vite.config.ts` its
+  build. Local state and build output live in the gitignored `.cloudflare/` of each App.
 - **Tests:** one root Vitest config on Node. Workers types come from `cf workers types`; the file
   (`.cloudflare/types/index.d.ts`) is generated before typecheck and gitignored.
 
 ## Deploying
-- **Agents never deploy.** The guard hook blocks mutating Wrangler commands (`wrangler deploy`
-  without `--dry-run`, `wrangler secret put`, creating queues or Hyperdrive configs, and so on)
-  and the `deploy` script.
+- **Agents never deploy.** The guard hook blocks the `deploy` script and mutating Wrangler commands
+  (`wrangler deploy` without `--dry-run`, `wrangler secret put`, and so on). It does not yet block
+  mutating `cf` commands, so agents run only the read-only ones.
 - CI and agents run only `cf deploy --dry-run` (the `deploy:dry-run` script of each App).
 - Deploying, creating Hyperdrive configs and queues, and putting secrets are done by humans.
 
@@ -3604,11 +3603,11 @@ export function targetsOf(cmd, root, expand = (t) => t, fold = (t) => t, outer =
   }
 }
 
-=== turbo.json (237 bytes) ===
+=== turbo.json (262 bytes) ===
 {
   "$schema": "https://turborepo.com/schema.json",
   "tasks": {
-    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".cloudflare/output/**"] },
     "typecheck": { "dependsOn": ["^typecheck"] },
     "dev": { "cache": false, "persistent": true }
   }

@@ -13,7 +13,7 @@
     "types": ["vite/client"]
 @endif
   },
-  @if node
+@if node
   "include": ["src", "vite.config.ts"]
 @endif
 @if cloudflare

@@ -5,9 +5,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 @if cloudflare
-// Without an explicit port the plugin probes for one starting at 9229, and
-// loses the race against Workers started at the same moment. scripts/cloudflare-dev.mjs sets this
-// per dev server; the fallback keeps a plain `vite` run on a port of its own.
+// Without an explicit port the plugin probes for one starting at 9229 and loses the race against
+// Workers started at the same moment. scripts/cloudflare-dev.mjs sets this per dev server; the
+// fallback keeps a plain `vite` run on a port of its own.
 const inspectorPort = Number(process.env.CLOUDFLARE_INSPECTOR_PORT) || 9232;
 
 @endif

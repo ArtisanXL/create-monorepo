@@ -75,6 +75,10 @@ export const CLOUDFLARE_VERSIONS: Readonly<Record<string, string>> = {
   "@cloudflare/vite-plugin": "2.0.0-rc.7",
 };
 
+/** The pinned version of a Cloudflare toolchain package, `undefined` for any other package. */
+export const cloudflareVersionOf = (pkg: string): string | undefined =>
+  Object.hasOwn(CLOUDFLARE_VERSIONS, pkg) ? CLOUDFLARE_VERSIONS[pkg] : undefined;
+
 /**
  * The folders the generated arch check does not enter below a Component. `cf` keeps local state
  * (with empty folders), types and build output in `.cloudflare/` of each App, so a Cloudflare
