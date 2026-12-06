@@ -2567,6 +2567,201 @@ describe("guard decision: wrangler (every Runtime)", () => {
   });
 });
 
+describe("guard decision: cf (every Runtime)", () => {
+  const forms = (rest: string) => [
+    `cf ${rest}`,
+    `npx cf ${rest}`,
+    `npx -y cf@latest ${rest}`,
+    `pnpm exec cf ${rest}`,
+    `pnpm --filter @acme/api exec cf ${rest}`,
+    `pnpm dlx cf ${rest}`,
+    `pnpm dlx -p cf cf ${rest}`,
+    `bunx cf ${rest}`,
+    `bun x cf ${rest}`,
+    `./node_modules/.bin/cf ${rest}`,
+    `cd apps/api && pnpm exec cf ${rest}`,
+    `pnpm cf ${rest}`,
+    `pnpx cf ${rest}`,
+  ];
+  const mutating = [
+    "deploy",
+    "deploy --dry-run=false",
+    "deploy --profile prod",
+    "--profile prod deploy",
+    "auth login",
+    "auth create ci",
+    "auth logout",
+    "auth delete ci",
+    "auth activate ci",
+    "auth deactivate",
+    "workers versions create",
+    "workers versions delete v1",
+    "workers deployments create",
+    "workers deployments delete d1",
+    "workers delete my-worker",
+    "workers triggers deploy",
+    "workers secrets update API_KEY",
+    "workers secrets delete API_KEY",
+    "workers secrets bulk-edit",
+    "queues create",
+    "queues delete q1",
+    "queues edit q1",
+    "queues purge q1",
+    "queues consumers create q1",
+    "queues consumers update c1",
+    "queues consumers delete c1",
+    "queues subscriptions create",
+    "queues subscriptions delete s1",
+    "queues subscriptions edit s1",
+    "queues messages push q1",
+    "queues messages bulk-push",
+    "queues messages ack q1",
+    "queues messages purge q1",
+    "hyperdrive create",
+    "hyperdrive delete id",
+    "hyperdrive edit id",
+    "hyperdrive replace id",
+    "hyperdrive restart id",
+    "previews deploy",
+    "previews delete p1",
+  ];
+  const cases = mutating.flatMap((rest) => forms(rest).map((cmd) => [cmd] as const));
+
+  it.each(cases)("blocks %s", (cmd) => {
+    expect(blocked(bash(cmd))).toContain("Mutating cf commands");
+  });
+
+  // Bypass attempts: unknown flags with values, dry-run spellings, `--`, wrappers, Windows shims.
+  const bypass = [
+    "cf --config x.ts deploy",
+    "cf --account x deploy",
+    "cf --cwd x deploy",
+    "cf --bogus x --other y deploy",
+    "cf -qz myzone deploy",
+    "cf -qm prod deploy",
+    "cf -z myzone deploy",
+    "cf --profile prod workers --bogus x secrets update K",
+    "cf --config x.ts auth login",
+    "cf --config x.ts queues consumers create q1",
+    "cf deploy --dry-run --no-dry-run",
+    "cf deploy --dry-run=true --no-dry-run",
+    "cf deploy --no-dry-run",
+    "cf deploy --dry-run false",
+    "cf deploy --dry-run 0",
+    "cf deploy --dry-run=0",
+    "cf deploy --dry-run=FALSE",
+    "cf deploy --dry-run=no",
+    "cf deploy --dry-run=",
+    "cf deploy --dry-run=true --dry-run=false",
+    "npm exec cf -- deploy",
+    "npm x cf -- deploy",
+    "npm exec cf -- workers delete x",
+    "npx cf -- deploy",
+    "pnpm exec cf -- deploy",
+    "pnpm exec cf -- workers delete x",
+    "cf deploy --dryrun",
+    "cf deploy --DRY-RUN",
+    "cf deploy --dry-run=TRUE",
+    "cf deploy --dry-run=yes",
+    "cf deploy --dryrun=true",
+    "cf deploy --help",
+    "cf deploy -h",
+    "cf --profile deploy workers list",
+    "node node_modules/cf/bin/cf.js deploy",
+    "node ./cf.mjs deploy",
+    "bun ./cf.cjs workers delete x",
+    "tsx cf.js deploy",
+    "pnpm.cmd exec cf deploy",
+    "npx.cmd cf deploy",
+    "npx.exe cf deploy",
+    "cf deploy --dryRun=false",
+    "cf deploy --noDryRun",
+    "cf deploy -- --dry-run",
+    "cf.cmd deploy",
+    "cf.exe deploy",
+    "cf.ps1 deploy",
+    "CF.EXE deploy",
+    "pnpm exec cf.cmd deploy",
+    "./node_modules/.bin/cf.cmd deploy",
+    "corepack pnpm exec cf deploy",
+    "corepack pnpm dlx cf deploy",
+    "node node_modules/.bin/cf deploy",
+    "sh node_modules/.bin/cf deploy",
+    "bash ./node_modules/.bin/cf workers secrets delete K",
+    "pnpm exec biome check cf deploy",
+  ];
+  it.each(bypass)("blocks the bypass %s", (cmd) => {
+    expect(blocked(bash(cmd))).toContain("Mutating cf commands");
+  });
+
+  it.each([
+    "cf deploy --dry-run=true",
+    "cf deploy --dry-run=1",
+    "cf deploy --dry-run -- --no-dry-run",
+    "cf deploy --dry-run true",
+    "cf deploy --dryRun",
+    "cf --config x.ts deploy --dry-run",
+    "cf -qz myzone deploy --dry-run",
+    "cf deploy --dry-run --tag v1",
+    "cf docs search deploy",
+    "cf cli search deploy",
+    'git commit -m "cf deploy"',
+    "echo cf deploy",
+    "pnpm add cf",
+    "pnpm add -D cf@1.0.0-rc.7",
+    "grep -r 'cf deploy' docs",
+  ])("allows %s", (cmd) => {
+    expect(bash(cmd), cmd).toEqual({ allow: true });
+  });
+
+  it("keeps blocking `pnpm exec biome check cf deploy`: a safe-direction false positive shared with wrangler", () => {
+    expect(blocked(bash("pnpm exec biome check cf deploy"))).toContain("Mutating cf commands");
+    expect(blocked(bash("pnpm exec biome check wrangler deploy"))).toContain("wrangler");
+  });
+
+  it.each(
+    forms("deploy --dry-run")
+      .concat(forms("deploy --dry-run=true"))
+      .map((c) => [c]),
+  )("allows %s", (cmd) => {
+    expect(bash(cmd)).toEqual({ allow: true });
+  });
+
+  it.each([
+    "cf workers secrets list",
+    "cf workers secrets get API_KEY",
+    "cf auth whoami",
+    "cf auth list",
+    "cf workers deployments list",
+    "cf workers deployments get d1",
+    "cf workers versions list",
+    "cf workers list",
+    "cf queues list",
+    "cf queues consumers list",
+    "cf queues consumers get c1",
+    "cf queues subscriptions list",
+    "cf queues messages pull q1",
+    "cf workers scripts search",
+    "cf workers previews deployments profile d1",
+    "cf queues messages peek q1",
+    "cf hyperdrive list",
+    "cf hyperdrive get id",
+    "cf workers types",
+    "cf dev",
+    "cf build",
+    "pnpm exec cf workers types",
+    "pnpm exec cf --profile prod workers secrets list",
+    "echo cf deploy",
+    "pnpm exec vitest deploy",
+  ])("allows %s", (cmd) => {
+    expect(bash(cmd)).toEqual({ allow: true });
+  });
+
+  it("applies under the node Runtime too", () => {
+    expect(blocked(bash("npx cf deploy"))).toContain("cf");
+  });
+});
+
 describe("guard decision: deploy script (cloudflare Runtime only)", () => {
   const cloudflare = { ...contract, runtime: "cloudflare" };
   const run = (command: string, c = cloudflare) =>

@@ -2232,7 +2232,7 @@ export function check(snapshot) {
   return errors;
 }
 
-=== scripts/guard-rules.mjs (57327 bytes) ===
+=== scripts/guard-rules.mjs (62883 bytes) ===
 // The guard hook's decision, free of I/O: no stdin, env, filesystem or exit. The first matching
 // rule wins, so each message stays the same as it always was. Imported by .claude/hooks/guard.mjs.
 import path from "node:path";
@@ -2977,29 +2977,41 @@ const ADR_REVIEW_MSG =
   "adr:review accepts or rejects ADR drafts (it moves files under the protected docs/adr/); only humans run it, in a terminal. `adr:list` and `adr:check` read the drafts and are allowed.";
 
 const RUNNERS = ["pnpm", "npm", "yarn", "bun"];
-const isWrangler =(text) => /^wrangler(?:@[^/]*)?$/.test(baseName(text));
+const isWrangler =(text) => /^wrangler(?:@[^/]*)?(?:\.(?:cmd|exe|ps1))?$/i.test(baseName(text));
+const isCf = (text) => /^cf(?:@[^/]*)?(?:\.(?:cmd|exe|ps1))?$/i.test(baseName(text));
 
 const LAUNCHERS = ["npx", "pnpx", "bunx"];
 
 /**
- * The wrangler arguments of a simple command: one list per way it can run wrangler, empty when it does not.
+ * The arguments of the named tool (`isTool`) in a simple command: one list per way it can run the tool, empty when it does not.
  * Under a package runner or launcher (`exec --filter x wrangler`, `npx -p wrangler wrangler`, `<pm> wrangler`,
- * `<pm> run wrangler`) flags may take values, so rather than guess which token is the tool, every `wrangler` token
+ * `<pm> run wrangler`) flags may take values, so rather than guess which token is the tool, every tool token
  * is tried and the command is judged by the worst one (it errs toward blocking).
+ * A `--` right after the tool is dropped: npm and the launchers strip it, so `npm exec cf -- deploy` runs `cf deploy`.
+ * Accepted limitations of this static guard: aliases, variables, `echo ... | sh`, a package script named like the tool
+ * (`npm run cf -- deploy`), powershell/cmd wrappers, unquoted Windows backslash paths, and the wrappers the lexer does
+ * not unwrap (`timeout`, `nice -n 5`, `sudo -u x`, `env -u FOO`, `env -S`, `stdbuf`, `setsid`, `npx -c`).
  */
-function wranglerArgLists(c) {
+function toolArgLists(c, isTool) {
   // The lexer drops a wrapper's flags but not their values, so `npx -p wrangler@4 wrangler deploy` is named `wrangler@4`.
-  const direct = isWrangler(c.name);
-  if (!direct && !RUNNERS.includes(c.name) && !LAUNCHERS.includes(c.name)) return [];
-  const lists = direct ? [c.args] : [];
+  const direct = isTool(c.name);
+  // `node node_modules/.bin/cf deploy` and `sh node_modules/.bin/cf deploy` run the tool through an interpreter;
+  // an interpreter may also run the tool's script file (`cf.js`, `cf.mjs`, `cf.cjs`).
+  const viaInterpreter = /^(?:node|nodejs|bun|deno|tsx)$/.test(c.name) || SHELL_NAME.test(c.name);
+  // Windows shims (`yarn.cmd`, `npx.exe`) are runners and launchers too.
+  const runner = c.name.replace(/\.(?:cmd|exe|ps1)$/i, "");
+  if (!direct && !viaInterpreter && !RUNNERS.includes(runner) && !LAUNCHERS.includes(runner)) return [];
+  const dropDashes = (args) => (args[0]?.text === "--" ? args.slice(1) : args);
+  const lists = direct ? [dropDashes(c.args)] : [];
   c.args.forEach((a, k) => {
-    if (isWrangler(a.text)) lists.push(c.args.slice(k + 1));
+    const name = viaInterpreter ? a.text.replace(/\.[cm]?js$/, "") : a.text;
+    if (isTool(name)) lists.push(dropDashes(c.args.slice(k + 1)));
   });
   return lists;
 }
 
 function wranglerRule(c) {
-  return wranglerArgLists(c).some(wranglerHit) ? WRANGLER_MSG : undefined;
+  return toolArgLists(c, isWrangler).some(wranglerHit) ? WRANGLER_MSG : undefined;
 }
 
 function wranglerHit(args) {
@@ -3020,6 +3032,114 @@ function wranglerHit(args) {
     WRANGLER_MUTATING[verb]?.includes(sub) ||
     (verb === "queues" && sub === "consumer" && ["add", "remove"].includes(third));
   return Boolean(hit);
+}
+
+// The cf CLI changes the Cloudflare account too. Same invocation forms as wrangler, blocked under every Runtime.
+// Deliberately a partial list of mutating commands, not a deny-by-default: the other resource groups (kv, d1,
+// r2, dns, pages, workflows, containers, builds, ...) are not guarded. Indirection a static guard cannot read
+// (aliases, variables, `echo ... | sh`) is out of scope too.
+const CF_MUTATING = [
+  ["auth", "login"],
+  ["auth", "create"],
+  ["auth", "logout"],
+  ["auth", "delete"],
+  ["auth", "activate"],
+  ["auth", "deactivate"],
+  ["workers", "delete"],
+  ["workers", "versions", "create"],
+  ["workers", "versions", "delete"],
+  ["workers", "deployments", "create"],
+  ["workers", "deployments", "delete"],
+  ["workers", "triggers", "deploy"],
+  ["workers", "secrets", "update"],
+  ["workers", "secrets", "delete"],
+  ["workers", "secrets", "bulk-edit"],
+  ["queues", "create"],
+  ["queues", "delete"],
+  ["queues", "edit"],
+  ["queues", "purge"],
+  ["queues", "consumers", "create"],
+  ["queues", "consumers", "update"],
+  ["queues", "consumers", "delete"],
+  ["queues", "subscriptions", "create"],
+  ["queues", "subscriptions", "delete"],
+  ["queues", "subscriptions", "edit"],
+  ["queues", "messages", "push"],
+  ["queues", "messages", "bulk-push"],
+  ["queues", "messages", "ack"],
+  ["queues", "messages", "purge"],
+  ["hyperdrive", "create"],
+  ["hyperdrive", "delete"],
+  ["hyperdrive", "edit"],
+  ["hyperdrive", "replace"],
+  ["hyperdrive", "restart"],
+  ["previews", "deploy"],
+  ["previews", "delete"],
+];
+const CF_MSG = (() => {
+  const groups = new Map();
+  for (const path of CF_MUTATING) {
+    const head = path.slice(0, -1).join(" ");
+    groups.set(head, [...(groups.get(head) ?? []), path.at(-1)]);
+  }
+  const list = [...groups].map(([head, verbs]) => `${head} ${verbs.join("|")}`.trim());
+  return `Mutating cf commands (deploy without --dry-run, ${list.join(", ")}) change the Cloudflare account; only humans run them. \`cf deploy --dry-run\` is allowed.`;
+})();
+
+function cfRule(c) {
+  return toolArgLists(c, isCf).some(cfHit) ? CF_MSG : undefined;
+}
+
+/**
+ * Fail-closed on purpose: `cf --profile deploy workers list` is blocked (a flag value equal to a verb), and so is
+ * `cf deploy --help`. Both are cheaper than guessing which unknown flag takes a value.
+ *
+ * cf does not reject unknown flags, so an unknown `--flag value` before the verb must not hide it: every position
+ * reachable by skipping flags, each optionally followed by one value, is tried as the start of a command path.
+ */
+function cfHit(args) {
+  const end = args.findIndex((a) => a.text === "--");
+  const flagArgs = end < 0 ? args : args.slice(0, end);
+  const words = args.map((a) => a.text);
+  // Positions where a command word may be: after any run of flags that may each take one value.
+  const skip = (from) => {
+    const out = new Set([from]);
+    const queue = [from];
+    while (queue.length) {
+      const i = queue.pop();
+      if (i >= flagArgs.length || !words[i].startsWith("-")) continue;
+      const next = words[i].includes("=") ? [i + 1] : [i + 1, i + 2];
+      for (const n of next) if (!out.has(n)) { out.add(n); queue.push(n); }
+    }
+    return out;
+  };
+  const matches = (path) => {
+    let at = new Set([0]);
+    for (const word of path) {
+      const next = new Set();
+      for (const from of at) for (const i of skip(from)) if (words[i] === word && (i >= flagArgs.length || !word.startsWith("-"))) next.add(i + 1);
+      at = next;
+    }
+    return at.size > 0;
+  };
+  if (CF_MUTATING.some(matches)) return true;
+  return matches(["deploy"]) && !cfDryRun(flagArgs.map((a) => a.text));
+}
+
+/** Dry only when every `--dry-run` says true and nothing negates it; any other spelling or value counts as a real run. */
+function cfDryRun(flags) {
+  let dry = false;
+  for (let i = 0; i < flags.length; i++) {
+    const t = flags[i];
+    if (/^--no-?dry-?run/i.test(t)) return false;
+    // Exactly the spellings the CLI knows; near-misses (`--dryrun`, `--DRY-RUN`) are unknown flags and do not count.
+    const m = /^--(?:dry-run|dryRun)(?:=(.*))?$/s.exec(t);
+    if (!m) continue;
+    const value = m[1] ?? (/^(?:true|false|0|1)$/.test(flags[i + 1] ?? "") ? flags[++i] : "true");
+    if (!/^(?:true|1)$/.test(value)) return false;
+    dry = true;
+  }
+  return dry;
 }
 
 /** `<pm> run deploy`, `turbo run deploy`, `yarn deploy`: the repo's own deploy script. */
@@ -3131,6 +3251,7 @@ function directRule(ctx, cmd, parsed) {
       removeRule(env, c) ??
       bulkRule(env, c) ??
       wranglerRule(c) ??
+      cfRule(c) ??
       adrReviewRule(c) ??
       (contract.runtime === "cloudflare" ? deployScriptRule(c) : undefined);
     if (msg) return msg;
