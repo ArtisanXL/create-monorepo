@@ -18,7 +18,7 @@
       "command": "PORT=$PASEO_PORT __FILTER__ __SCOPE__/api dev"
 @endif
 @if cloudflare
-      "command": "node scripts/cloudflare-dev.mjs -- __FILTER__ __SCOPE__/api dev --ip 127.0.0.1 --port $PASEO_PORT"
+      "command": "node scripts/cloudflare-dev.mjs -- __FILTER__ __SCOPE__/api dev --host 127.0.0.1 --port $PASEO_PORT"
 @endif
     },
 @endif
@@ -43,7 +43,7 @@
       "command": "__FILTER__ __SCOPE__/worker dev"
 @endif
 @if cloudflare
-      "command": "node scripts/cloudflare-dev.mjs -- __FILTER__ __SCOPE__/worker dev --ip 127.0.0.1 --port $PASEO_PORT"
+      "command": "node scripts/cloudflare-dev.mjs -- __FILTER__ __SCOPE__/worker dev --host 127.0.0.1 --port $PASEO_PORT"
 @endif
     },
 @endif

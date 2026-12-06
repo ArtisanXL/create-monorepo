@@ -7,14 +7,14 @@ This repo targets Cloudflare Workers. A Worker handles requests or events and re
 from bindings; it holds no long-running process.
 
 ## Decision
-- Every App is its own Cloudflare Worker with a `wrangler.jsonc`. The repo has one Runtime; it is
+- Every App is its own Cloudflare Worker with a `cloudflare.config.ts` (its **Cloudflare config**). The repo has one Runtime; it is
   recorded as `"runtime": "cloudflare"` in `architecture.json`.
-- Every `wrangler.jsonc` sets the `nodejs_compat` flag (postgres.js needs it) and a
-  `compatibility_date` that the generator pins per release.
+- Every Cloudflare config sets the `nodejs_compat` flag (postgres.js needs it) and a
+  `compatibilityDate` that the generator pins per release.
 @if api|worker
 - **Database:** Postgres stays, reached through **Hyperdrive** (binding `__HYPERDRIVE_BINDING__`).
   `createDb` creates one client per request from the binding's `connectionString`. The Hyperdrive
-  config is created by a human and its id goes into `wrangler.jsonc`. Locally, wrangler reads
+  config is created by a human and its id goes into `cloudflare.config.ts`. Locally, `cf dev` reads
   `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING___HYPERDRIVE_BINDING__`, derived from
   `DATABASE_URL`.
 @endif
@@ -30,12 +30,16 @@ from bindings; it holds no long-running process.
   origin the Vite proxy gives locally. The two stay separate Workers.
 @endif
 - **Env:** `loadEnv(source)` reads the binding `env` on Cloudflare, not `process.env`.
-- **Tests:** one root Vitest config on Node. Workers types come from `wrangler types`; the file
-  is generated before typecheck and gitignored.
+- **Toolchain:** `cf` and Vite. `dev`, `build`, `deploy` and
+  `deploy:dry-run` of each App run `cf`; the `cloudflare.config.ts` of an App holds its bindings and
+  triggers, and `vite.config.ts` its build. Local state and build output live in the gitignored
+  `.cloudflare/` of each App.
+- **Tests:** one root Vitest config on Node. Workers types come from `cf workers types`; the file
+  (`.cloudflare/types/index.d.ts`) is generated before typecheck and gitignored.
 
 ## Deploying
-- **Agents never deploy.** The guard hook blocks mutating wrangler commands (`wrangler deploy`
+- **Agents never deploy.** The guard hook blocks mutating Wrangler commands (`wrangler deploy`
   without `--dry-run`, `wrangler secret put`, creating queues or Hyperdrive configs, and so on)
   and the `deploy` script.
-- CI and agents run only `wrangler deploy --dry-run` (the `deploy:dry-run` script of each App).
+- CI and agents run only `cf deploy --dry-run` (the `deploy:dry-run` script of each App).
 - Deploying, creating Hyperdrive configs and queues, and putting secrets are done by humans.

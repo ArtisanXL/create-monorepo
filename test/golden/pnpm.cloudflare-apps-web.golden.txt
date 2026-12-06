@@ -200,7 +200,7 @@ jobs:
       - run: pnpm build
       - run: pnpm --filter @acme/web deploy:dry-run
 
-=== .gitignore (84 bytes) ===
+=== .gitignore (86 bytes) ===
 node_modules
 dist
 .turbo
@@ -209,7 +209,7 @@ coverage
 .env.*
 !.env.example
 *.tsbuildinfo
-.wrangler
+.cloudflare
 
 === .nvmrc (3 bytes) ===
 24
@@ -247,6 +247,18 @@ Dependency direction and package roles: `architecture.json` and `docs/adr/0001-p
 6. No empty placeholder files/folders (`.gitkeep`, `export {}`). Write code when it is needed.
 <!-- scaffold:end -->
 
+=== apps/web/cloudflare.config.ts (313 bytes) ===
+import { defineConfig } from "cf/config";
+
+export default defineConfig({
+  worker: {
+    name: "acme-web",
+    compatibilityDate: "2026-11-01",
+    // Assets only: no Worker code and nothing bound. Unknown paths fall back to index.html (SPA).
+    assets: { notFoundHandling: "single-page-application" },
+  },
+});
+
 === apps/web/index.html (290 bytes) ===
 <!doctype html>
 <html lang="en">
@@ -261,7 +273,7 @@ Dependency direction and package roles: `architecture.json` and `docs/adr/0001-p
   </body>
 </html>
 
-=== apps/web/package.json (618 bytes) ===
+=== apps/web/package.json (586 bytes) ===
 {
   "name": "@acme/web",
   "version": "0.0.0",
@@ -271,8 +283,8 @@ Dependency direction and package roles: `architecture.json` and `docs/adr/0001-p
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "vite build && wrangler deploy",
-    "deploy:dry-run": "wrangler deploy --dry-run",
+    "deploy": "cf deploy",
+    "deploy:dry-run": "cf deploy --dry-run",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
@@ -281,7 +293,7 @@ Dependency direction and package roles: `architecture.json` and `docs/adr/0001-p
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "catalog:",
-    "wrangler": "catalog:",
+    "cf": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
@@ -302,7 +314,7 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-=== apps/web/tsconfig.json (270 bytes) ===
+=== apps/web/tsconfig.json (294 bytes) ===
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
@@ -312,35 +324,24 @@ createRoot(root).render(
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "types": ["vite/client"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts", "cloudflare.config.ts"]
 }
 
-=== apps/web/vite.config.ts (794 bytes) ===
+=== apps/web/vite.config.ts (772 bytes) ===
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// Without an explicit port the plugin probes for one starting at 9229, as `wrangler dev` does, and
+// Without an explicit port the plugin probes for one starting at 9229, and
 // loses the race against Workers started at the same moment. scripts/cloudflare-dev.mjs sets this
 // per dev server; the fallback keeps a plain `vite` run on a port of its own.
 const inspectorPort = Number(process.env.CLOUDFLARE_INSPECTOR_PORT) || 9232;
 
 export default defineConfig({
   // Assets only, so there is no binding state to keep. Persisting it would also leave empty
-  // `.wrangler/state` folders behind whenever vitest loads this config, which the arch check rejects.
+  // `.cloudflare/state` folders behind whenever vitest loads this config, which the arch check rejects.
   plugins: [react(), cloudflare({ persistState: false, inspectorPort })],
 });
-
-=== apps/web/wrangler.jsonc (283 bytes) ===
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "acme-web",
-  "compatibility_date": "2026-11-01",
-  // Assets only: no Worker code, no bindings. Unknown paths fall back to index.html (SPA).
-  "assets": {
-    "not_found_handling": "single-page-application"
-  }
-}
 
 === architecture.json (3517 bytes) ===
 {
@@ -510,7 +511,7 @@ until their trigger condition is met and an ADR is accepted. Empty placeholder f
 3. A human runs `pnpm adr:review` (interactive; `pnpm adr:list` shows the drafts). Accepting moves the draft to `docs/adr/` under the next number and applies its `architecture.json change` (a JSON Patch) to `architecture.json` after showing the diff and asking for confirmation; if the patch does not apply, nothing changes. Rejecting asks for a reason and moves the draft to `docs/adr/rejected/`. Agents cannot run `adr:review`; `pnpm adr:check` (also part of `verify`) reports what would stop a draft from being accepted.
 4. Only then is the package/dependency added.
 
-=== docs/adr/0005-runtime-cloudflare-workers.md (1237 bytes) ===
+=== docs/adr/0005-runtime-cloudflare-workers.md (1588 bytes) ===
 # 0005. Runtime: Cloudflare Workers
 
 - Status: accepted
@@ -520,20 +521,24 @@ This repo targets Cloudflare Workers. A Worker handles requests or events and re
 from bindings; it holds no long-running process.
 
 ## Decision
-- Every App is its own Cloudflare Worker with a `wrangler.jsonc`. The repo has one Runtime; it is
+- Every App is its own Cloudflare Worker with a `cloudflare.config.ts` (its **Cloudflare config**). The repo has one Runtime; it is
   recorded as `"runtime": "cloudflare"` in `architecture.json`.
-- Every `wrangler.jsonc` sets the `nodejs_compat` flag (postgres.js needs it) and a
-  `compatibility_date` that the generator pins per release.
+- Every Cloudflare config sets the `nodejs_compat` flag (postgres.js needs it) and a
+  `compatibilityDate` that the generator pins per release.
 - **UI:** `web` serves its static assets in SPA mode.
 - **Env:** `loadEnv(source)` reads the binding `env` on Cloudflare, not `process.env`.
-- **Tests:** one root Vitest config on Node. Workers types come from `wrangler types`; the file
-  is generated before typecheck and gitignored.
+- **Toolchain:** `cf` and Vite. `dev`, `build`, `deploy` and
+  `deploy:dry-run` of each App run `cf`; the `cloudflare.config.ts` of an App holds its bindings and
+  triggers, and `vite.config.ts` its build. Local state and build output live in the gitignored
+  `.cloudflare/` of each App.
+- **Tests:** one root Vitest config on Node. Workers types come from `cf workers types`; the file
+  (`.cloudflare/types/index.d.ts`) is generated before typecheck and gitignored.
 
 ## Deploying
-- **Agents never deploy.** The guard hook blocks mutating wrangler commands (`wrangler deploy`
+- **Agents never deploy.** The guard hook blocks mutating Wrangler commands (`wrangler deploy`
   without `--dry-run`, `wrangler secret put`, creating queues or Hyperdrive configs, and so on)
   and the `deploy` script.
-- CI and agents run only `wrangler deploy --dry-run` (the `deploy:dry-run` script of each App).
+- CI and agents run only `cf deploy --dry-run` (the `deploy:dry-run` script of each App).
 - Deploying, creating Hyperdrive configs and queues, and putting secrets are done by humans.
 
 === docs/adr/TEMPLATE.md (471 bytes) ===
@@ -603,7 +608,7 @@ Run `adr:check` after writing a draft: it reports anything that would stop the d
   }
 }
 
-=== pnpm-workspace.yaml (568 bytes) ===
+=== pnpm-workspace.yaml (570 bytes) ===
 packages:
   - "apps/*"
   - "packages/*"
@@ -612,18 +617,18 @@ packages:
 catalogMode: strict
 catalog:
   "@biomejs/biome": "^1.2.3"
-  "@cloudflare/vite-plugin": "^1.2.3"
+  "@cloudflare/vite-plugin": "2.0.0-rc.7"
   "@types/node": "^24"
   "@types/react": "^1.2.3"
   "@types/react-dom": "^1.2.3"
   "@vitejs/plugin-react": "^1.2.3"
+  "cf": "1.0.0-rc.7"
   "react": "^1.2.3"
   "react-dom": "^1.2.3"
   "turbo": "^1.2.3"
   "typescript": "~1.2.3"
   "vite": "^1.2.3"
   "vitest": "^1.2.3"
-  "wrangler": "^1.2.3"
 
 # Packages allowed to run install scripts
 allowBuilds:
@@ -1260,7 +1265,7 @@ else {
   process.exit(1);
 }
 
-=== scripts/arch-check.mjs (3059 bytes) ===
+=== scripts/arch-check.mjs (3087 bytes) ===
 #!/usr/bin/env node
 // Enforces the contract in architecture.json. Dependency-free; does not need the TS compiler API.
 // Gathers a snapshot of the repo, runs the pure rules in arch-rules.mjs, prints the result.
@@ -1290,7 +1295,7 @@ const SOURCE_RE = /\.(ts|tsx|mts|cts|js|mjs|jsx)$/;
 function entriesOf(dir, out = []) {
   if (!existsSync(dir)) return out;
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === "node_modules" || e.name === "dist" || e.name === ".turbo") continue;
+    if (e.name === "node_modules" || e.name === "dist" || e.name === ".turbo" || e.name === ".cloudflare") continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (readdirSync(p).length === 0) out.push({ path: rel(p), kind: "emptyDir" });

@@ -7,9 +7,8 @@ coverage
 !.env.example
 *.tsbuildinfo
 @if cloudflare api|web|worker
-.wrangler
+.cloudflare
 @endif
 @if cloudflare api|worker
-worker-configuration.d.ts
 .dev.vars
 @endif

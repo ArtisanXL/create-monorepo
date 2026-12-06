@@ -2,16 +2,15 @@
  * Dev env for Cloudflare Workers (see docs/adr/0005-runtime-cloudflare-workers.md).
  *   node scripts/cloudflare-dev.mjs -- <command...>   run a command with this worktree's values
  * Sets, for that command only:
- *   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>  this checkout's DATABASE_URL (wrangler
+ *   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>  this checkout's DATABASE_URL (`cf dev`
  *                                                            does not read the root .env)
  *   CLOUDFLARE_DEV_REGISTRY_PATH                             unique per checkout, so a service
  *                                                            binding or queue never reaches another
  *                                                            worktree's Worker
- *   CLOUDFLARE_INSPECTOR_PORT                                the --port of the command + 10000 (and
- *                                                            --inspector-port for `wrangler dev`), so Workers
+ *   CLOUDFLARE_INSPECTOR_PORT                                the --port of the command + 10000, so Workers
  *                                                            started together never probe the same
- *                                                            debugger port (wrangler and the Vite plugin
- *                                                            both try 9229 first and race)
+ *                                                            debugger port (the Vite plugin tries 9229
+ *                                                            first and races; every vite.config.ts reads this)
  * Prints no values.
  */
 import { spawn } from "node:child_process";
@@ -20,16 +19,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
-/** The Hyperdrive binding name in every wrangler.jsonc. */
+/** The Hyperdrive binding name in every Cloudflare config. */
 const BINDING = "__HYPERDRIVE_BINDING__";
 
 export const hyperdriveLocalEnvName = (binding) =>
   `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_${binding}`;
 
 /** Inside the checkout (gitignored), so it is unique per worktree and goes away with it. */
-export const devRegistryPath = (toplevel) => join(toplevel, ".wrangler", "dev-registry");
+export const devRegistryPath = (toplevel) => join(toplevel, ".cloudflare", "dev-registry");
 
-/** The two per-worktree values; throws without a DATABASE_URL rather than let wrangler guess. */
+/** The two per-worktree values; throws without a DATABASE_URL rather than let `cf dev` guess. */
 export function devEnv({ binding, databaseUrl, toplevel }) {
   if (!databaseUrl) throw new Error("DATABASE_URL is missing (run the worktree:setup script)");
   return {
@@ -53,28 +52,15 @@ function portOf(args) {
   return undefined;
 }
 
-/**
- * `args` plus a `--inspector-port` derived from its `--port`, for `wrangler dev` only (recognised by
- * its `--ip`; vite rejects unknown options and takes the port from the env instead). Unchanged
- * without a usable port or with its own.
- */
-export function withInspectorPort(args) {
-  if (!args.some((a) => a === "--ip" || a.startsWith("--ip="))) return args;
-  if (args.some((a) => a === "--inspector-port" || a.startsWith("--inspector-port="))) return args;
-  const inspector = inspectorPortFor(portOf(args));
-  return inspector === undefined ? args : [...args, "--inspector-port", String(inspector)];
-}
-
-/** For the Vite plugin, which has no CLI flag for it (apps/web/vite.config.ts reads this). */
-function inspectorEnv(args) {
+/** The Vite plugin has no CLI flag for it; every vite.config.ts reads this variable. */
+export function inspectorEnv(args) {
   const inspector = inspectorPortFor(portOf(args));
   return inspector === undefined ? {} : { CLOUDFLARE_INSPECTOR_PORT: String(inspector) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const separator = process.argv.indexOf("--");
-  const [command, ...given] = separator === -1 ? [] : process.argv.slice(separator + 1);
-  const args = withInspectorPort(given);
+  const [command, ...args] = separator === -1 ? [] : process.argv.slice(separator + 1);
   if (!command) {
     console.error("usage: cloudflare-dev -- <command...>");
     process.exit(2);

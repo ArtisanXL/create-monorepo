@@ -42,9 +42,9 @@ describe("generated ADR-0005 (runtime: Cloudflare Workers)", () => {
     expect(adr).toContain("Hyperdrive");
     expect(adr).toContain(HYPERDRIVE_BINDING);
     expect(adr).toContain("nodejs_compat");
-    expect(adr).toContain("compatibility_date");
+    expect(adr).toContain("compatibilityDate");
     expect(adr).toMatch(/agents never deploy/i);
-    expect(adr).toContain("wrangler deploy --dry-run");
+    expect(adr).toContain("cf deploy --dry-run");
     expect(adr).not.toMatch(/__[A-Z_]+__|^@(if|else|endif)/m);
   });
 

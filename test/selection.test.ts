@@ -317,7 +317,8 @@ describe("worker as a Cloudflare Worker (ADR-0005)", () => {
   it("generates the Worker files and leaves out the Node-only ones", async () => {
     const files = await (await cf()).files();
     for (const f of [
-      "apps/worker/wrangler.jsonc",
+      "apps/worker/cloudflare.config.ts",
+      "apps/worker/vite.config.ts",
       "apps/worker/src/cloudflare.ts",
       "apps/worker/.dev.vars.example",
       JOB_QUEUE_ADR.cloudflare,
@@ -334,42 +335,44 @@ describe("worker as a Cloudflare Worker (ADR-0005)", () => {
     const nodeFiles = await (await node()).files();
     expect(nodeFiles).toContain("apps/worker/src/worker.ts");
     expect(nodeFiles).toContain(JOB_QUEUE_ADR.node);
-    expect(nodeFiles).not.toContain("apps/worker/wrangler.jsonc");
+    expect(nodeFiles).not.toContain("apps/worker/cloudflare.config.ts");
+    expect(nodeFiles).not.toContain("apps/worker/vite.config.ts");
     expect(nodeFiles).not.toContain("apps/worker/.dev.vars.example");
     expect(nodeFiles).not.toContain(JOB_QUEUE_ADR.cloudflare);
   });
 
   it("produces to and consumes from its own queue, creating the db client per invocation", async () => {
     const repo = await cf();
-    const wrangler = await repo.read("apps/worker/wrangler.jsonc");
-    expect(wrangler).toContain('"main": "src/cloudflare.ts"');
-    expect(wrangler).toContain('"crons": ["*/5 * * * *"]');
+    const config = await repo.read("apps/worker/cloudflare.config.ts");
+    expect(config).toContain('entrypoint: "src/cloudflare.ts"');
+    expect(config).toContain('triggers.scheduled({ schedule: "*/5 * * * *" })');
     const entry = await repo.read("apps/worker/src/cloudflare.ts");
     expect(entry).toContain("scheduled(");
     expect(entry).toContain("queue(");
     expect(entry).toContain("createDb(");
     // The api never enqueues, matching node.
-    expect(await repo.read("apps/api/wrangler.jsonc")).not.toContain("queues");
+    expect(await repo.read("apps/api/cloudflare.config.ts")).not.toContain("queue");
   });
 
-  it("has Worker scripts, wrangler, and no pg-boss", async () => {
+  it("has Worker scripts, cf, Vite, and no pg-boss", async () => {
     const repo = await cf();
     const pkg = await repo.json("apps/worker/package.json");
-    expect(pkg.scripts.dev).toBe("wrangler dev --test-scheduled");
-    expect(pkg.scripts.typecheck).toBe("wrangler types && tsc -p .");
-    expect(pkg.scripts["deploy:dry-run"]).toBe("wrangler deploy --dry-run");
+    expect(pkg.scripts.dev).toBe("cf dev");
+    expect(pkg.scripts.typecheck).toBe("cf workers types && tsc -p .");
+    expect(pkg.scripts["deploy:dry-run"]).toBe("cf deploy --dry-run");
     expect(pkg.scripts.start).toBeUndefined();
     const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-    expect(deps.wrangler).toBe("catalog:");
+    for (const d of ["cf", "vite", "@cloudflare/vite-plugin"]) expect(deps[d], d).toBe("catalog:");
+    expect(deps.wrangler).toBeUndefined();
     for (const d of ["pg-boss", "tsdown", "tsx"]) expect(deps[d], d).toBeUndefined();
     expect(await repo.read("pnpm-workspace.yaml")).not.toContain("pg-boss");
-    expect(await repo.read("apps/worker/tsconfig.json")).toContain("worker-configuration.d.ts");
+    expect(await repo.read("apps/worker/tsconfig.json")).toContain(".cloudflare/types/index.d.ts");
   });
 
   it("runs worker dev through the cloudflare-dev wrapper on the paseo port", async () => {
     const repo = await cf();
     expect((await repo.json("paseo.json")).scripts.worker.command).toBe(
-      "node scripts/cloudflare-dev.mjs -- pnpm --filter @acme/worker dev --ip 127.0.0.1 --port $PASEO_PORT",
+      "node scripts/cloudflare-dev.mjs -- pnpm --filter @acme/worker dev --host 127.0.0.1 --port $PASEO_PORT",
     );
     expect((await (await node()).json("paseo.json")).scripts.worker.command).not.toContain(
       "cloudflare-dev",
@@ -409,25 +412,27 @@ describe("api as a Cloudflare Worker (ADR-0005)", () => {
 
   it("generates the Worker files and leaves out the Node-only ones", async () => {
     const files = await (await cf()).files();
-    expect(files).toContain("apps/api/wrangler.jsonc");
+    expect(files).toContain("apps/api/cloudflare.config.ts");
+    expect(files).toContain("apps/api/vite.config.ts");
     expect(files).toContain("apps/api/src/cloudflare.ts");
     expect(files).not.toContain("apps/api/src/server.ts");
     expect(files).not.toContain("apps/api/tsdown.config.ts");
     const nodeFiles = await (await node()).files();
     expect(nodeFiles).toContain("apps/api/src/server.ts");
     expect(nodeFiles).toContain("apps/api/tsdown.config.ts");
-    expect(nodeFiles).not.toContain("apps/api/wrangler.jsonc");
+    expect(nodeFiles).not.toContain("apps/api/cloudflare.config.ts");
+    expect(nodeFiles).not.toContain("apps/api/vite.config.ts");
     expect(nodeFiles).not.toContain("apps/api/src/cloudflare.ts");
   });
 
   it("configures nodejs_compat, the generator's compatibility date and a Hyperdrive placeholder", async () => {
-    const wrangler = await (await cf()).read("apps/api/wrangler.jsonc");
-    expect(wrangler).toContain('"main": "src/cloudflare.ts"');
-    expect(wrangler).toContain('"nodejs_compat"');
-    expect(wrangler).toContain(`"compatibility_date": "${COMPATIBILITY_DATE}"`);
+    const config = await (await cf()).read("apps/api/cloudflare.config.ts");
+    expect(config).toContain('entrypoint: "src/cloudflare.ts"');
+    expect(config).toContain('"nodejs_compat"');
+    expect(config).toContain(`compatibilityDate: "${COMPATIBILITY_DATE}"`);
     expect(COMPATIBILITY_DATE).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(wrangler).toContain(`"binding": "${HYPERDRIVE_BINDING}"`);
-    expect(wrangler).toMatch(/"id": "[^"]*REPLACE[^"]*"/);
+    expect(config).toContain(`${HYPERDRIVE_BINDING}: bindings.hyperdrive(`);
+    expect(config).toMatch(/id: "[^"]*REPLACE[^"]*"/);
   });
 
   it("reads the connection string from the Hyperdrive binding, per request", async () => {
@@ -444,29 +449,31 @@ describe("api as a Cloudflare Worker (ADR-0005)", () => {
     expect(db).not.toMatch(/cloudflare|workers/i);
   });
 
-  it("has Worker scripts, wrangler, and no Node-only dependencies", async () => {
+  it("has Worker scripts, cf, Vite, and no Node-only dependencies", async () => {
     const pkg = await (await cf()).json("apps/api/package.json");
-    expect(pkg.scripts.typecheck).toBe("wrangler types && tsc -p .");
-    expect(pkg.scripts.build).toBe("wrangler deploy --dry-run --outdir dist");
-    expect(pkg.scripts.deploy).toBe("wrangler deploy");
-    expect(pkg.scripts["deploy:dry-run"]).toBe("wrangler deploy --dry-run");
+    expect(pkg.scripts.typecheck).toBe("cf workers types && tsc -p .");
+    expect(pkg.scripts.build).toBe("cf build");
+    expect(pkg.scripts.deploy).toBe("cf deploy");
+    expect(pkg.scripts["deploy:dry-run"]).toBe("cf deploy --dry-run");
     expect(pkg.scripts.start).toBeUndefined();
     const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-    expect(deps.wrangler).toBe("catalog:");
+    for (const d of ["cf", "vite", "@cloudflare/vite-plugin"]) expect(deps[d], d).toBe("catalog:");
+    expect(deps.wrangler).toBeUndefined();
     for (const d of ["@hono/node-server", "tsdown", "tsx"]) expect(deps[d], d).toBeUndefined();
     expect(deps.hono).toBe("catalog:");
     const root = await (await cf()).read("pnpm-workspace.yaml");
-    expect(root).toMatch(/^ {2}"wrangler": /m);
-    expect(root).not.toMatch(/node-server|tsdown|tsx/);
+    expect(root).toMatch(/^ {2}"cf": "1\.0\.0-rc\.7"$/m);
+    expect(root).toMatch(/^ {2}"@cloudflare\/vite-plugin": "2\.0\.0-rc\.7"$/m);
+    expect(root).not.toMatch(/wrangler|node-server|tsdown|tsx/);
     expect(root).toContain("  workerd: true\n");
   });
 
   it("generates Workers types before typecheck, gitignored and outside the repo's checks", async () => {
     const repo = await cf();
-    expect(await repo.read("apps/api/tsconfig.json")).toContain("worker-configuration.d.ts");
-    expect(await repo.read(".gitignore")).toContain("worker-configuration.d.ts");
-    expect(await (await node()).read(".gitignore")).not.toContain("worker-configuration");
-    expect(await (await node()).read("apps/api/tsconfig.json")).not.toContain("worker-config");
+    expect(await repo.read("apps/api/tsconfig.json")).toContain(".cloudflare/types/index.d.ts");
+    expect(await repo.read(".gitignore")).toMatch(/^\.cloudflare$/m);
+    expect(await (await node()).read(".gitignore")).not.toContain(".cloudflare");
+    expect(await (await node()).read("apps/api/tsconfig.json")).not.toContain(".cloudflare");
     // `nodejs_compat` needs @types/node.
     expect(await repo.read("tsconfig.base.json")).toContain('"types": ["node"]');
     expect(await repo.read("pnpm-workspace.yaml")).toContain('"@types/node"');
@@ -478,14 +485,14 @@ describe("api as a Cloudflare Worker (ADR-0005)", () => {
     expect(await (await node()).read(".github/workflows/ci.yml")).not.toContain("dry-run");
   });
 
-  it("runs api dev on wrangler dev with the worktree's Hyperdrive connection and dev registry", async () => {
+  it("runs api dev on cf dev with the worktree's Hyperdrive connection and dev registry", async () => {
     const repo = await cf();
     const pkg = await repo.json("apps/api/package.json");
-    expect(pkg.scripts.dev).toBe("wrangler dev");
+    expect(pkg.scripts.dev).toBe("cf dev");
     const paseo = await repo.json("paseo.json");
     // Ports still come from paseo; the two worktree values come from the cloudflare-dev wrapper.
     expect(paseo.scripts.api.command).toBe(
-      "node scripts/cloudflare-dev.mjs -- pnpm --filter @acme/api dev --ip 127.0.0.1 --port $PASEO_PORT",
+      "node scripts/cloudflare-dev.mjs -- pnpm --filter @acme/api dev --host 127.0.0.1 --port $PASEO_PORT",
     );
     const files = await repo.files();
     for (const f of ["scripts/cloudflare-dev.mjs", "scripts/cloudflare-dev.test.mjs"]) {
@@ -493,7 +500,7 @@ describe("api as a Cloudflare Worker (ADR-0005)", () => {
     }
     expect(await repo.read("scripts/cloudflare-dev.mjs")).toContain(`"${HYPERDRIVE_BINDING}"`);
     expect(await repo.read("apps/api/.dev.vars.example")).toMatch(/^#/);
-    expect(await repo.read(".gitignore")).toMatch(/^\.wrangler$/m);
+    expect(await repo.read(".gitignore")).toMatch(/^\.cloudflare$/m);
     expect(await repo.read(".gitignore")).toMatch(/^\.dev\.vars$/m);
     const nodeFiles = await (await node()).files();
     expect(nodeFiles).not.toContain("scripts/cloudflare-dev.mjs");
@@ -503,10 +510,10 @@ describe("api as a Cloudflare Worker (ADR-0005)", () => {
     );
   });
 
-  it("leaves Node output without wrangler or workerd", async () => {
+  it("leaves Node output without cf, Vite or workerd", async () => {
     const repo = await node();
-    expect(await repo.read("pnpm-workspace.yaml")).not.toMatch(/wrangler|workerd/);
-    expect(await repo.read("apps/api/package.json")).not.toContain("wrangler");
+    expect(await repo.read("pnpm-workspace.yaml")).not.toMatch(/wrangler|workerd|"cf"/);
+    expect(await repo.read("apps/api/package.json")).not.toMatch(/wrangler|"cf"|vite/);
   });
 });
 
@@ -514,17 +521,17 @@ describe("standalone web as a static-assets Cloudflare Worker (ADR-0005)", () =>
   const node = () => generate(WEB, "node");
   const cf = () => generate(WEB, "cloudflare");
 
-  it("generates an assets-only wrangler.jsonc in SPA mode, with no Worker code or bindings", async () => {
+  it("generates an assets-only Cloudflare config in SPA mode, with no Worker code or bindings", async () => {
     const repo = await cf();
-    const wrangler = await repo.read("apps/web/wrangler.jsonc");
-    expect(wrangler).toContain(`"compatibility_date": "${COMPATIBILITY_DATE}"`);
-    expect(wrangler).toContain('"not_found_handling": "single-page-application"');
-    for (const k of ["main", "hyperdrive", "services", "binding", "nodejs_compat"]) {
-      expect(wrangler, k).not.toContain(`"${k}"`);
+    const config = await repo.read("apps/web/cloudflare.config.ts");
+    expect(config).toContain(`compatibilityDate: "${COMPATIBILITY_DATE}"`);
+    expect(config).toContain('notFoundHandling: "single-page-application"');
+    for (const k of ["entrypoint", "hyperdrive", "env:", "bindings.", "nodejs_compat"]) {
+      expect(config, k).not.toContain(k);
     }
     const files = await repo.files();
     expect(files.filter((f) => f.startsWith("apps/web/src/"))).toEqual(["apps/web/src/main.tsx"]);
-    expect(await (await node()).files()).not.toContain("apps/web/wrangler.jsonc");
+    expect(await (await node()).files()).not.toContain("apps/web/cloudflare.config.ts");
   });
 
   it("runs dev on the Cloudflare Vite plugin, resolved through the catalog", async () => {
@@ -536,24 +543,28 @@ describe("standalone web as a static-assets Cloudflare Worker (ADR-0005)", () =>
     const pkg = await repo.json("apps/web/package.json");
     expect(pkg.scripts.dev).toBe("vite");
     expect(pkg.devDependencies["@cloudflare/vite-plugin"]).toBe("catalog:");
-    expect(pkg.devDependencies.wrangler).toBe("catalog:");
+    expect(pkg.devDependencies.cf).toBe("catalog:");
+    expect(pkg.devDependencies.wrangler).toBeUndefined();
     const ws = await repo.read("pnpm-workspace.yaml");
     expect(ws).toMatch(/^ {2}"@cloudflare\/vite-plugin": /m);
-    expect(ws).toMatch(/^ {2}"wrangler": /m);
+    expect(ws).toMatch(/^ {2}"cf": /m);
     expect(ws).toContain("  workerd: true\n");
   });
 
-  it("ignores wrangler's local state so biome and the arch check skip it", async () => {
-    expect(await (await cf()).read(".gitignore")).toMatch(/^\.wrangler$/m);
-    expect(await (await node()).read(".gitignore")).not.toContain(".wrangler");
+  it("ignores cf's local state and build output so biome and the arch check skip them", async () => {
+    expect(await (await cf()).read(".gitignore")).toMatch(/^\.cloudflare$/m);
+    expect(await (await node()).read(".gitignore")).not.toContain(".cloudflare");
+    // cf leaves empty folders under .cloudflare/state, which the arch check would reject.
+    expect(await (await cf()).read("scripts/arch-check.mjs")).toContain('".cloudflare"');
+    expect(await (await node()).read("scripts/arch-check.mjs")).not.toContain(".cloudflare");
   });
 
   it("has build, deploy and dry-run scripts, and the dry-run in the generated CI", async () => {
     const repo = await cf();
     const pkg = await repo.json("apps/web/package.json");
     expect(pkg.scripts.build).toBe("vite build");
-    expect(pkg.scripts.deploy).toBe("vite build && wrangler deploy");
-    expect(pkg.scripts["deploy:dry-run"]).toBe("wrangler deploy --dry-run");
+    expect(pkg.scripts.deploy).toBe("cf deploy");
+    expect(pkg.scripts["deploy:dry-run"]).toBe("cf deploy --dry-run");
     expect(await repo.read(".github/workflows/ci.yml")).toContain("@acme/web deploy:dry-run");
     const nodePkg = await (await node()).json("apps/web/package.json");
     expect(nodePkg.scripts["deploy:dry-run"]).toBeUndefined();
@@ -566,29 +577,26 @@ describe("connected web forwards /api/* to api over a service binding (ADR-0005)
   const CONNECTED: Selection = { apps: ["api", "web"], packages: [] };
   const node = () => generate(CONNECTED, "node");
   const cf = () => generate(CONNECTED, "cloudflare");
-  /** wrangler.jsonc allows comments; the generated ones are whole-line `//` comments. */
-  const jsonc = async (repo: Awaited<ReturnType<typeof cf>>, rel: string) =>
-    JSON.parse((await repo.read(rel)).replace(/^\s*\/\/.*$/gm, ""));
-
-  it("binds web's service binding to the api Worker's name (parsed from both configs)", async () => {
+  it("binds web's service binding to the api Worker's name (read from both configs)", async () => {
     const repo = await cf();
-    const api = await jsonc(repo, "apps/api/wrangler.jsonc");
-    const web = await jsonc(repo, "apps/web/wrangler.jsonc");
-    expect(web.services).toHaveLength(1);
-    expect(web.services[0].service).toBe(api.name);
-    expect(web.name).not.toBe(api.name);
+    const api = await repo.read("apps/api/cloudflare.config.ts");
+    const web = await repo.read("apps/web/cloudflare.config.ts");
+    const name = (text: string) => text.match(/name: "([^"]+)"/)?.[1];
+    expect(web).toContain(`API: bindings.worker({ worker: "${name(api)}" })`);
+    expect(name(web)).not.toBe(name(api));
     // The forwarder reads the binding by the name the config declares.
-    expect(await repo.read("apps/web/src/worker.ts")).toContain(`env.${web.services[0].binding}`);
-    expect(web.main).toBe("src/worker.ts");
-    expect(web.assets.run_worker_first).toEqual(["/api/*"]);
-    expect(web.assets.not_found_handling).toBe("single-page-application");
-    expect(web.compatibility_date).toBe(api.compatibility_date);
+    expect(await repo.read("apps/web/src/worker.ts")).toContain("env.API");
+    expect(web).toContain('entrypoint: "src/worker.ts"');
+    expect(web).toContain('runWorkerFirst: ["/api/*"]');
+    expect(web).toContain('notFoundHandling: "single-page-application"');
+    const date = (text: string) => text.match(/compatibilityDate: "([^"]+)"/)?.[1];
+    expect(date(web)).toBe(date(api));
   });
 
   it("writes the forwarder and service binding only for connected web on cloudflare", async () => {
     const standalone = await generate(WEB, "cloudflare");
     expect(await standalone.files()).not.toContain("apps/web/src/worker.ts");
-    expect(await standalone.read("apps/web/wrangler.jsonc")).not.toContain("services");
+    expect(await standalone.read("apps/web/cloudflare.config.ts")).not.toContain("bindings.");
     expect(await (await node()).files()).not.toContain("apps/web/src/worker.ts");
   });
 

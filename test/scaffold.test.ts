@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FULL_CONTEXT, isGenerated } from "../src/components.ts";
+import { CLOUDFLARE_VERSIONS, FULL_CONTEXT, isGenerated } from "../src/components.ts";
 import { createPnpmAdapter } from "../src/pm/pnpm.ts";
 import { type Deps, type Options, scaffold } from "../src/scaffold.ts";
 import { listTemplateFiles } from "../src/templates.ts";
@@ -214,5 +214,20 @@ describe("scaffold: registry failure", () => {
       /registry down/,
     );
     expect(await listFiles(join(dir, "sub"))).toEqual([]);
+  });
+});
+
+describe("scaffold: Cloudflare toolchain versions (ADR-0008)", () => {
+  it("pins cf and the Vite plugin from the generator's table, not the registry", async () => {
+    await scaffold(options({ runtime: "cloudflare" }), deps());
+    expect(resolved).not.toContain("cf");
+    expect(resolved).not.toContain("@cloudflare/vite-plugin");
+    expect(resolved).toContain("vite");
+    const ws = await readFile(join(dir, "pnpm-workspace.yaml"), "utf8");
+    expect(ws).toContain(`"cf": "${CLOUDFLARE_VERSIONS.cf}"`);
+    expect(ws).toContain(
+      `"@cloudflare/vite-plugin": "${CLOUDFLARE_VERSIONS["@cloudflare/vite-plugin"]}"`,
+    );
+    expect(ws).toContain('"vite": "^1.2.3"');
   });
 });

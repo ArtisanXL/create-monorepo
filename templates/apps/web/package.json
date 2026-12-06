@@ -8,8 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
 @if cloudflare
-    "deploy": "vite build && wrangler deploy",
-    "deploy:dry-run": "wrangler deploy --dry-run",
+    "deploy": "cf deploy",
+    "deploy:dry-run": "cf deploy --dry-run",
 @endif
     "typecheck": "tsc -p ."
   },
@@ -26,7 +26,7 @@
   "devDependencies": {
 @if cloudflare
     "@cloudflare/vite-plugin": "catalog:",
-    "wrangler": "catalog:",
+    "cf": "catalog:",
 @endif
 @if api
     "__SCOPE__/api": "workspace:*",

@@ -203,7 +203,7 @@ jobs:
       - run: pnpm --filter @acme/worker deploy:dry-run
       - run: pnpm --filter @acme/web deploy:dry-run
 
-=== .gitignore (120 bytes) ===
+=== .gitignore (96 bytes) ===
 node_modules
 dist
 .turbo
@@ -212,8 +212,7 @@ coverage
 .env.*
 !.env.example
 *.tsbuildinfo
-.wrangler
-worker-configuration.d.ts
+.cloudflare
 .dev.vars
 
 === .nvmrc (3 bytes) ===
@@ -262,12 +261,29 @@ Dependency direction and package roles: `architecture.json` and `docs/adr/0001-p
 7. No empty placeholder files/folders (`.gitkeep`, `export {}`). Write code when it is needed.
 <!-- scaffold:end -->
 
-=== apps/api/.dev.vars.example (266 bytes) ===
-# Local secrets for `wrangler dev`: copy to .dev.vars (gitignored) and fill in.
+=== apps/api/.dev.vars.example (260 bytes) ===
+# Local secrets for `cf dev`: copy to .dev.vars (gitignored) and fill in.
 # The database needs none: scripts/cloudflare-dev.mjs points the Hyperdrive binding at this
 # worktree's DATABASE_URL. Add one KEY=value line per secret the api reads from its bindings.
 
-=== apps/api/package.json (621 bytes) ===
+=== apps/api/cloudflare.config.ts (532 bytes) ===
+import { bindings, defineConfig } from "cf/config";
+
+export default defineConfig({
+  worker: {
+    name: "acme-api",
+    entrypoint: "src/cloudflare.ts",
+    compatibilityDate: "2026-11-01",
+    compatibilityFlags: ["nodejs_compat"],
+    env: {
+      // Placeholder: create the Hyperdrive config yourself and put its id here. Locally the
+      // connection string comes from scripts/cloudflare-dev.mjs, not from this committed file.
+      HYPERDRIVE: bindings.hyperdrive({ id: "REPLACE_WITH_YOUR_HYPERDRIVE_ID" }),
+    },
+  },
+});
+
+=== apps/api/package.json (641 bytes) ===
 {
   "name": "@acme/api",
   "version": "0.0.0",
@@ -275,11 +291,11 @@ Dependency direction and package roles: `architecture.json` and `docs/adr/0001-p
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": {
-    "dev": "wrangler dev",
-    "build": "wrangler deploy --dry-run --outdir dist",
-    "deploy": "wrangler deploy",
-    "deploy:dry-run": "wrangler deploy --dry-run",
-    "typecheck": "wrangler types && tsc -p ."
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "deploy:dry-run": "cf deploy --dry-run",
+    "typecheck": "cf workers types && tsc -p ."
   },
   "dependencies": {
     "@acme/contracts": "workspace:*",
@@ -289,7 +305,11 @@ Dependency direction and package roles: `architecture.json` and `docs/adr/0001-p
     "hono": "catalog:",
     "zod": "catalog:"
   },
-  "devDependencies": { "wrangler": "catalog:" }
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:",
+    "cf": "catalog:",
+    "vite": "catalog:"
+  }
 }
 
 === apps/api/src/app.test.ts (1627 bytes) ===
@@ -399,30 +419,44 @@ export const loadEnv = (source: object): Env => Env.parse(source);
 // The web app uses this type only via `import type` (hc<AppType>).
 export type { AppType } from "./app.ts";
 
-=== apps/api/tsconfig.json (95 bytes) ===
+=== apps/api/tsconfig.json (113 bytes) ===
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src", "worker-configuration.d.ts"]
+  "include": ["src", "*.config.ts", ".cloudflare/types/index.d.ts"]
 }
 
-=== apps/api/wrangler.jsonc (671 bytes) ===
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "acme-api",
-  "main": "src/cloudflare.ts",
-  "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["nodejs_compat"],
-  // Fixed debugger port for a plain `wrangler dev`: left to itself, Workers started together all probe
-  // from 9229 and one dies with "Address already in use". scripts/cloudflare-dev.mjs overrides it per server.
-  "dev": { "inspector_port": 9230 },
-  "hyperdrive": [
-    {
-      "binding": "HYPERDRIVE",
-      // Placeholder: create the Hyperdrive config yourself (`wrangler hyperdrive create`) and put its id here.
-      "id": "REPLACE_WITH_YOUR_HYPERDRIVE_ID"
-    }
-  ]
-}
+=== apps/api/vite.config.ts (671 bytes) ===
+import { cloudflare } from "@cloudflare/vite-plugin";
+import { defineConfig } from "vite";
+
+// Without an explicit port the plugin probes for one starting at 9229 and loses the race against
+// Workers started at the same moment. scripts/cloudflare-dev.mjs sets this per dev server; the
+// fallback keeps a plain `cf dev` on a port of its own.
+const inspectorPort = Number(process.env.CLOUDFLARE_INSPECTOR_PORT) || 9230;
+
+export default defineConfig({
+  // Vitest loads this file too; its tests run on Node, and the plugin would start a dev server that
+  // needs the Hyperdrive connection string.
+  plugins: process.env.VITEST ? [] : [cloudflare({ inspectorPort })],
+});
+
+=== apps/web/cloudflare.config.ts (559 bytes) ===
+import { bindings, defineConfig } from "cf/config";
+
+export default defineConfig({
+  worker: {
+    name: "acme-web",
+    entrypoint: "src/worker.ts",
+    compatibilityDate: "2026-11-01",
+    // Same origin as the Vite proxy gives in dev: the Worker runs first for /api/* and forwards it to
+    // the api Worker. Everything else is served from assets (SPA).
+    assets: { notFoundHandling: "single-page-application", runWorkerFirst: ["/api/*"] },
+    env: {
+      API: bindings.worker({ worker: "acme-api" }),
+      ASSETS: bindings.assets(),
+    },
+  },
+});
 
 === apps/web/index.html (290 bytes) ===
 <!doctype html>
@@ -438,7 +472,7 @@ export type { AppType } from "./app.ts";
   </body>
 </html>
 
-=== apps/web/package.json (788 bytes) ===
+=== apps/web/package.json (756 bytes) ===
 {
   "name": "@acme/web",
   "version": "0.0.0",
@@ -448,8 +482,8 @@ export type { AppType } from "./app.ts";
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "vite build && wrangler deploy",
-    "deploy:dry-run": "wrangler deploy --dry-run",
+    "deploy": "cf deploy",
+    "deploy:dry-run": "cf deploy --dry-run",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
@@ -462,7 +496,7 @@ export type { AppType } from "./app.ts";
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "catalog:",
-    "wrangler": "catalog:",
+    "cf": "catalog:",
     "@acme/api": "workspace:*",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
@@ -510,8 +544,8 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-=== apps/web/src/worker.ts (269 bytes) ===
-/** Runs first for /api/* (see wrangler.jsonc) and hands the request to the api Worker. */
+=== apps/web/src/worker.ts (275 bytes) ===
+/** Runs first for /api/* (see cloudflare.config.ts) and hands the request to the api Worker. */
 interface Env {
   API: { fetch(request: Request): Promise<Response> };
 }
@@ -520,7 +554,7 @@ export default {
   fetch: (request: Request, env: Env): Promise<Response> => env.API.fetch(request),
 };
 
-=== apps/web/tsconfig.json (358 bytes) ===
+=== apps/web/tsconfig.json (382 bytes) ===
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
@@ -531,49 +565,58 @@ export default {
     // "node": AppType is inferred from the api source, which needs Node types.
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts", "cloudflare.config.ts"]
 }
 
-=== apps/web/vite.config.ts (994 bytes) ===
+=== apps/web/vite.config.ts (964 bytes) ===
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// Without an explicit port the plugin probes for one starting at 9229, as `wrangler dev` does, and
+// Without an explicit port the plugin probes for one starting at 9229, and
 // loses the race against Workers started at the same moment. scripts/cloudflare-dev.mjs sets this
 // per dev server; the fallback keeps a plain `vite` run on a port of its own.
 const inspectorPort = Number(process.env.CLOUDFLARE_INSPECTOR_PORT) || 9232;
 
 export default defineConfig({
   // Assets only, so there is no binding state to keep. Persisting it would also leave empty
-  // `.wrangler/state` folders behind whenever vitest loads this config, which the arch check rejects.
-  // `/api/*` reaches the separately running api `wrangler dev` over the service binding, through the
+  // `.cloudflare/state` folders behind whenever vitest loads this config, which the arch check rejects.
+  // `/api/*` reaches the separately running api Worker over the service binding, through the
   // dev registry (CLOUDFLARE_DEV_REGISTRY_PATH, set per worktree by scripts/cloudflare-dev.mjs).
   plugins: [react(), cloudflare({ persistState: false, inspectorPort })],
 });
 
-=== apps/web/wrangler.jsonc (507 bytes) ===
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "acme-web",
-  "main": "src/worker.ts",
-  "compatibility_date": "2026-11-01",
-  // Same origin as the Vite proxy gives in dev: the Worker runs first for /api/* and forwards it to
-  // the api Worker. Everything else is served from assets (SPA).
-  "services": [{ "binding": "API", "service": "acme-api" }],
-  "assets": {
-    "not_found_handling": "single-page-application",
-    "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
-  }
-}
-
-=== apps/worker/.dev.vars.example (269 bytes) ===
-# Local secrets for `wrangler dev`: copy to .dev.vars (gitignored) and fill in.
+=== apps/worker/.dev.vars.example (263 bytes) ===
+# Local secrets for `cf dev`: copy to .dev.vars (gitignored) and fill in.
 # The database needs none: scripts/cloudflare-dev.mjs points the Hyperdrive binding at this
 # worktree's DATABASE_URL. Add one KEY=value line per secret the worker reads from its bindings.
 
-=== apps/worker/package.json (540 bytes) ===
+=== apps/worker/cloudflare.config.ts (942 bytes) ===
+import { bindings, defineConfig, triggers } from "cf/config";
+
+export default defineConfig({
+  worker: {
+    name: "acme-worker",
+    entrypoint: "src/cloudflare.ts",
+    compatibilityDate: "2026-11-01",
+    compatibilityFlags: ["nodejs_compat"],
+    triggers: [
+      // One cron per job that has a `cron` in src/jobs/. Keep them in sync (a test checks it).
+      triggers.scheduled({ schedule: "*/5 * * * *" }),
+      // The worker consumes its own queue (`queue()`) and produces to it (`scheduled()`).
+      // Create the queue yourself.
+      triggers.queue({ name: "acme-jobs" }),
+    ],
+    env: {
+      // Placeholder: create the Hyperdrive config yourself and put its id here. Locally the
+      // connection string comes from scripts/cloudflare-dev.mjs, not from this committed file.
+      HYPERDRIVE: bindings.hyperdrive({ id: "REPLACE_WITH_YOUR_HYPERDRIVE_ID" }),
+      JOBS: bindings.queue({ name: "acme-jobs" }),
+    },
+  },
+});
+
+=== apps/worker/package.json (543 bytes) ===
 {
   "name": "@acme/worker",
   "version": "0.0.0",
@@ -581,18 +624,22 @@ export default defineConfig({
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": {
-    "dev": "wrangler dev --test-scheduled",
-    "build": "wrangler deploy --dry-run --outdir dist",
-    "deploy": "wrangler deploy",
-    "deploy:dry-run": "wrangler deploy --dry-run",
-    "typecheck": "wrangler types && tsc -p ."
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "deploy:dry-run": "cf deploy --dry-run",
+    "typecheck": "cf workers types && tsc -p ."
   },
   "dependencies": {
     "@acme/core": "workspace:*",
     "@acme/db": "workspace:*",
     "zod": "catalog:"
   },
-  "devDependencies": { "wrangler": "catalog:" }
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:",
+    "cf": "catalog:",
+    "vite": "catalog:"
+  }
 }
 
 === apps/worker/src/cloudflare.ts (1348 bytes) ===
@@ -676,38 +723,26 @@ import { healthcheck } from "./healthcheck.ts";
 /** Each job: queue name + optional cron + handler. Handlers only call core. */
 export const jobs = [healthcheck];
 
-=== apps/worker/tsconfig.json (95 bytes) ===
+=== apps/worker/tsconfig.json (113 bytes) ===
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src", "worker-configuration.d.ts"]
+  "include": ["src", "*.config.ts", ".cloudflare/types/index.d.ts"]
 }
 
-=== apps/worker/wrangler.jsonc (1103 bytes) ===
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "acme-worker",
-  "main": "src/cloudflare.ts",
-  "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["nodejs_compat"],
-  // Fixed debugger port for a plain `wrangler dev`: left to itself, Workers started together all probe
-  // from 9229 and one dies with "Address already in use". scripts/cloudflare-dev.mjs overrides it per server.
-  "dev": { "inspector_port": 9231 },
-  "hyperdrive": [
-    {
-      "binding": "HYPERDRIVE",
-      // Placeholder: create the Hyperdrive config yourself (`wrangler hyperdrive create`) and put its id here.
-      "id": "REPLACE_WITH_YOUR_HYPERDRIVE_ID"
-    }
-  ],
-  // The worker produces to its own queue (from `scheduled()`) and consumes from it (`queue()`).
-  // Create the queue yourself (`wrangler queues create acme-jobs`).
-  "queues": {
-    "producers": [{ "binding": "JOBS", "queue": "acme-jobs" }],
-    "consumers": [{ "queue": "acme-jobs" }]
-  },
-  // One cron per job that has a `cron` in src/jobs/. Keep them in sync (a test checks it).
-  "triggers": { "crons": ["*/5 * * * *"] }
-}
+=== apps/worker/vite.config.ts (671 bytes) ===
+import { cloudflare } from "@cloudflare/vite-plugin";
+import { defineConfig } from "vite";
+
+// Without an explicit port the plugin probes for one starting at 9229 and loses the race against
+// Workers started at the same moment. scripts/cloudflare-dev.mjs sets this per dev server; the
+// fallback keeps a plain `cf dev` on a port of its own.
+const inspectorPort = Number(process.env.CLOUDFLARE_INSPECTOR_PORT) || 9231;
+
+export default defineConfig({
+  // Vitest loads this file too; its tests run on Node, and the plugin would start a dev server that
+  // needs the Hyperdrive connection string.
+  plugins: process.env.VITEST ? [] : [cloudflare({ inspectorPort })],
+});
 
 === architecture.json (4368 bytes) ===
 {
@@ -910,7 +945,7 @@ until their trigger condition is met and an ADR is accepted. Empty placeholder f
 3. A human runs `pnpm adr:review` (interactive; `pnpm adr:list` shows the drafts). Accepting moves the draft to `docs/adr/` under the next number and applies its `architecture.json change` (a JSON Patch) to `architecture.json` after showing the diff and asking for confirmation; if the patch does not apply, nothing changes. Rejecting asks for a reason and moves the draft to `docs/adr/rejected/`. Agents cannot run `adr:review`; `pnpm adr:check` (also part of `verify`) reports what would stop a draft from being accepted.
 4. Only then is the package/dependency added.
 
-=== docs/adr/0003-job-queue-cloudflare-queues.md (729 bytes) ===
+=== docs/adr/0003-job-queue-cloudflare-queues.md (735 bytes) ===
 # 0003. Cloudflare Queues for background jobs
 
 - Status: accepted
@@ -921,10 +956,10 @@ hold a polling loop, so `worker` has two handlers: `scheduled()` enqueues one me
 whose `cron` fired, and `queue()` runs the job each message names, over the `jobs` list in
 `apps/worker/src/jobs/`. `worker` produces to and consumes from its own queue; `api` has no
 producer binding. Both handlers read the database through Hyperdrive and create the client per
-invocation. Every job with a `cron` needs the same cron in `apps/worker/wrangler.jsonc`.
+invocation. Every job with a `cron` needs the same cron in `apps/worker/cloudflare.config.ts`.
 Redis-based queues (`bullmq` etc.) are deferred until a measured throughput limit (see 0002).
 
-=== docs/adr/0004-worktree-isolation.md (1308 bytes) ===
+=== docs/adr/0004-worktree-isolation.md (1310 bytes) ===
 # 0004. Per-worktree isolation (Paseo)
 
 - Status: accepted
@@ -936,7 +971,7 @@ Sharing one database or fixed ports between them causes collisions.
 ## Decision
 - One shared local Postgres; isolation by name. The main checkout uses `acme`, every
   worktree `acme_wt_<key>` (`<key>` = sanitized folder name + sha1 of the path).
-  The worker's local queue lives in this checkout's `.wrangler` state, so jobs are isolated too.
+  The worker's local queue lives in this checkout's `.cloudflare` state, so jobs are isolated too.
 - `scripts/worktree.mjs` (`pnpm worktree:setup|teardown|info|gc`) writes `.env` (copied from the
   source checkout, only isolated keys rewritten, placeholder secrets generated), creates the
   database, runs migrations, and drops it again on teardown. It never touches the main checkout's
@@ -949,7 +984,7 @@ Sharing one database or fixed ports between them causes collisions.
 ## Consequences
 Worktrees removed outside Paseo leave databases behind; `pnpm worktree:gc --yes` drops them.
 
-=== docs/adr/0005-runtime-cloudflare-workers.md (1970 bytes) ===
+=== docs/adr/0005-runtime-cloudflare-workers.md (2327 bytes) ===
 # 0005. Runtime: Cloudflare Workers
 
 - Status: accepted
@@ -959,13 +994,13 @@ This repo targets Cloudflare Workers. A Worker handles requests or events and re
 from bindings; it holds no long-running process.
 
 ## Decision
-- Every App is its own Cloudflare Worker with a `wrangler.jsonc`. The repo has one Runtime; it is
+- Every App is its own Cloudflare Worker with a `cloudflare.config.ts` (its **Cloudflare config**). The repo has one Runtime; it is
   recorded as `"runtime": "cloudflare"` in `architecture.json`.
-- Every `wrangler.jsonc` sets the `nodejs_compat` flag (postgres.js needs it) and a
-  `compatibility_date` that the generator pins per release.
+- Every Cloudflare config sets the `nodejs_compat` flag (postgres.js needs it) and a
+  `compatibilityDate` that the generator pins per release.
 - **Database:** Postgres stays, reached through **Hyperdrive** (binding `HYPERDRIVE`).
   `createDb` creates one client per request from the binding's `connectionString`. The Hyperdrive
-  config is created by a human and its id goes into `wrangler.jsonc`. Locally, wrangler reads
+  config is created by a human and its id goes into `cloudflare.config.ts`. Locally, `cf dev` reads
   `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE`, derived from
   `DATABASE_URL`.
 - **Jobs:** `worker` handles jobs in a `queue()` handler (Cloudflare Queues) and recurring jobs in
@@ -974,14 +1009,18 @@ from bindings; it holds no long-running process.
 - **API access:** `web` calls `api` through a service binding behind `/api/*`, giving the same
   origin the Vite proxy gives locally. The two stay separate Workers.
 - **Env:** `loadEnv(source)` reads the binding `env` on Cloudflare, not `process.env`.
-- **Tests:** one root Vitest config on Node. Workers types come from `wrangler types`; the file
-  is generated before typecheck and gitignored.
+- **Toolchain:** `cf` and Vite. `dev`, `build`, `deploy` and
+  `deploy:dry-run` of each App run `cf`; the `cloudflare.config.ts` of an App holds its bindings and
+  triggers, and `vite.config.ts` its build. Local state and build output live in the gitignored
+  `.cloudflare/` of each App.
+- **Tests:** one root Vitest config on Node. Workers types come from `cf workers types`; the file
+  (`.cloudflare/types/index.d.ts`) is generated before typecheck and gitignored.
 
 ## Deploying
-- **Agents never deploy.** The guard hook blocks mutating wrangler commands (`wrangler deploy`
+- **Agents never deploy.** The guard hook blocks mutating Wrangler commands (`wrangler deploy`
   without `--dry-run`, `wrangler secret put`, creating queues or Hyperdrive configs, and so on)
   and the `deploy` script.
-- CI and agents run only `wrangler deploy --dry-run` (the `deploy:dry-run` script of each App).
+- CI and agents run only `cf deploy --dry-run` (the `deploy:dry-run` script of each App).
 - Deploying, creating Hyperdrive configs and queues, and putting secrets are done by humans.
 
 === docs/adr/TEMPLATE.md (471 bytes) ===
@@ -1292,7 +1331,7 @@ export function format(m: Money, locale: string): string {
   "include": ["src", "*.config.ts"]
 }
 
-=== paseo.json (1023 bytes) ===
+=== paseo.json (1027 bytes) ===
 {
   "worktree": {
     "setup": [
@@ -1306,7 +1345,7 @@ export function format(m: Money, locale: string): string {
   "scripts": {
     "api": {
       "type": "service",
-      "command": "node scripts/cloudflare-dev.mjs -- pnpm --filter @acme/api dev --ip 127.0.0.1 --port $PASEO_PORT"
+      "command": "node scripts/cloudflare-dev.mjs -- pnpm --filter @acme/api dev --host 127.0.0.1 --port $PASEO_PORT"
     },
     "web": {
       "type": "service",
@@ -1314,7 +1353,7 @@ export function format(m: Money, locale: string): string {
     },
     "worker": {
       "type": "service",
-      "command": "node scripts/cloudflare-dev.mjs -- pnpm --filter @acme/worker dev --ip 127.0.0.1 --port $PASEO_PORT"
+      "command": "node scripts/cloudflare-dev.mjs -- pnpm --filter @acme/worker dev --host 127.0.0.1 --port $PASEO_PORT"
     },
     "test": { "command": "pnpm test" },
     "verify": { "command": "pnpm verify" },
@@ -1323,7 +1362,7 @@ export function format(m: Money, locale: string): string {
   }
 }
 
-=== pnpm-workspace.yaml (750 bytes) ===
+=== pnpm-workspace.yaml (752 bytes) ===
 packages:
   - "apps/*"
   - "packages/*"
@@ -1332,13 +1371,14 @@ packages:
 catalogMode: strict
 catalog:
   "@biomejs/biome": "^1.2.3"
-  "@cloudflare/vite-plugin": "^1.2.3"
+  "@cloudflare/vite-plugin": "2.0.0-rc.7"
   "@hono/zod-validator": "^1.2.3"
   "@tanstack/react-query": "^1.2.3"
   "@types/node": "^24"
   "@types/react": "^1.2.3"
   "@types/react-dom": "^1.2.3"
   "@vitejs/plugin-react": "^1.2.3"
+  "cf": "1.0.0-rc.7"
   "drizzle-kit": "^1.2.3"
   "drizzle-orm": "^1.2.3"
   "hono": "^1.2.3"
@@ -1349,7 +1389,6 @@ catalog:
   "typescript": "~1.2.3"
   "vite": "^1.2.3"
   "vitest": "^1.2.3"
-  "wrangler": "^1.2.3"
   "zod": "^1.2.3"
 
 # Packages allowed to run install scripts
@@ -1987,7 +2026,7 @@ else {
   process.exit(1);
 }
 
-=== scripts/arch-check.mjs (3059 bytes) ===
+=== scripts/arch-check.mjs (3087 bytes) ===
 #!/usr/bin/env node
 // Enforces the contract in architecture.json. Dependency-free; does not need the TS compiler API.
 // Gathers a snapshot of the repo, runs the pure rules in arch-rules.mjs, prints the result.
@@ -2017,7 +2056,7 @@ const SOURCE_RE = /\.(ts|tsx|mts|cts|js|mjs|jsx)$/;
 function entriesOf(dir, out = []) {
   if (!existsSync(dir)) return out;
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === "node_modules" || e.name === "dist" || e.name === ".turbo") continue;
+    if (e.name === "node_modules" || e.name === "dist" || e.name === ".turbo" || e.name === ".cloudflare") continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (readdirSync(p).length === 0) out.push({ path: rel(p), kind: "emptyDir" });
@@ -2363,21 +2402,20 @@ export function check(snapshot) {
   return errors;
 }
 
-=== scripts/cloudflare-dev.mjs (4681 bytes) ===
+=== scripts/cloudflare-dev.mjs (3945 bytes) ===
 /**
  * Dev env for Cloudflare Workers (see docs/adr/0005-runtime-cloudflare-workers.md).
  *   node scripts/cloudflare-dev.mjs -- <command...>   run a command with this worktree's values
  * Sets, for that command only:
- *   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>  this checkout's DATABASE_URL (wrangler
+ *   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>  this checkout's DATABASE_URL (`cf dev`
  *                                                            does not read the root .env)
  *   CLOUDFLARE_DEV_REGISTRY_PATH                             unique per checkout, so a service
  *                                                            binding or queue never reaches another
  *                                                            worktree's Worker
- *   CLOUDFLARE_INSPECTOR_PORT                                the --port of the command + 10000 (and
- *                                                            --inspector-port for `wrangler dev`), so Workers
+ *   CLOUDFLARE_INSPECTOR_PORT                                the --port of the command + 10000, so Workers
  *                                                            started together never probe the same
- *                                                            debugger port (wrangler and the Vite plugin
- *                                                            both try 9229 first and race)
+ *                                                            debugger port (the Vite plugin tries 9229
+ *                                                            first and races; every vite.config.ts reads this)
  * Prints no values.
  */
 import { spawn } from "node:child_process";
@@ -2386,16 +2424,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
-/** The Hyperdrive binding name in every wrangler.jsonc. */
+/** The Hyperdrive binding name in every Cloudflare config. */
 const BINDING = "HYPERDRIVE";
 
 export const hyperdriveLocalEnvName = (binding) =>
   `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_${binding}`;
 
 /** Inside the checkout (gitignored), so it is unique per worktree and goes away with it. */
-export const devRegistryPath = (toplevel) => join(toplevel, ".wrangler", "dev-registry");
+export const devRegistryPath = (toplevel) => join(toplevel, ".cloudflare", "dev-registry");
 
-/** The two per-worktree values; throws without a DATABASE_URL rather than let wrangler guess. */
+/** The two per-worktree values; throws without a DATABASE_URL rather than let `cf dev` guess. */
 export function devEnv({ binding, databaseUrl, toplevel }) {
   if (!databaseUrl) throw new Error("DATABASE_URL is missing (run the worktree:setup script)");
   return {
@@ -2419,28 +2457,15 @@ function portOf(args) {
   return undefined;
 }
 
-/**
- * `args` plus a `--inspector-port` derived from its `--port`, for `wrangler dev` only (recognised by
- * its `--ip`; vite rejects unknown options and takes the port from the env instead). Unchanged
- * without a usable port or with its own.
- */
-export function withInspectorPort(args) {
-  if (!args.some((a) => a === "--ip" || a.startsWith("--ip="))) return args;
-  if (args.some((a) => a === "--inspector-port" || a.startsWith("--inspector-port="))) return args;
-  const inspector = inspectorPortFor(portOf(args));
-  return inspector === undefined ? args : [...args, "--inspector-port", String(inspector)];
-}
-
-/** For the Vite plugin, which has no CLI flag for it (apps/web/vite.config.ts reads this). */
-function inspectorEnv(args) {
+/** The Vite plugin has no CLI flag for it; every vite.config.ts reads this variable. */
+export function inspectorEnv(args) {
   const inspector = inspectorPortFor(portOf(args));
   return inspector === undefined ? {} : { CLOUDFLARE_INSPECTOR_PORT: String(inspector) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const separator = process.argv.indexOf("--");
-  const [command, ...given] = separator === -1 ? [] : process.argv.slice(separator + 1);
-  const args = withInspectorPort(given);
+  const [command, ...args] = separator === -1 ? [] : process.argv.slice(separator + 1);
   if (!command) {
     console.error("usage: cloudflare-dev -- <command...>");
     process.exit(2);
@@ -2467,14 +2492,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 }
 
-=== scripts/cloudflare-dev.test.mjs (4121 bytes) ===
+=== scripts/cloudflare-dev.test.mjs (3616 bytes) ===
 import { describe, expect, it } from "vitest";
 import {
   devEnv,
   devRegistryPath,
   hyperdriveLocalEnvName,
+  inspectorEnv,
   inspectorPortFor,
-  withInspectorPort,
 } from "./cloudflare-dev.mjs";
 
 describe("cloudflare-dev", () => {
@@ -2520,7 +2545,7 @@ describe("cloudflare-dev", () => {
     );
   });
 
-  // wrangler and the Vite plugin each pick the first free inspector port from 9229 by probing, so
+  // The Vite plugin picks the first free inspector port from 9229 by probing, so
   // Workers started together probe the same port and the loser dies with "Address already in use".
   it("derives each Worker's inspector port from its own server port, so none are probed", () => {
     expect(inspectorPortFor(8787)).toBe(18787);
@@ -2530,38 +2555,21 @@ describe("cloudflare-dev", () => {
     expect(inspectorPortFor(Number.NaN)).toBeUndefined();
   });
 
-  it("adds the inspector port to a wrangler dev command that has a --port, in either spelling", () => {
-    const base = ["run", "--filter", "./apps/api", "dev", "--ip", "127.0.0.1"];
-    expect(withInspectorPort([...base, "--port", "8787"])).toEqual([
-      ...base,
-      "--port",
-      "8787",
-      "--inspector-port",
-      "18787",
-    ]);
-    expect(withInspectorPort([...base, "--port=8788"]).slice(-2)).toEqual([
-      "--inspector-port",
-      "18788",
-    ]);
+  it("hands the inspector port to the Vite config through the environment, in either --port spelling", () => {
+    expect(inspectorEnv(["dev", "--host", "127.0.0.1", "--port", "8787"])).toEqual({
+      CLOUDFLARE_INSPECTOR_PORT: "18787",
+    });
+    expect(inspectorEnv(["dev", "--port=8788"])).toEqual({ CLOUDFLARE_INSPECTOR_PORT: "18788" });
   });
 
-  it("leaves vite alone, which rejects unknown options (the web config reads the env instead)", () => {
-    const vite = ["run", "--filter", "./apps/web", "dev", "--host", "127.0.0.1", "--port", "5173"];
-    expect(withInspectorPort([...vite, "--strictPort"])).toEqual([...vite, "--strictPort"]);
+  it("sets nothing without a usable --port, and never adds a flag to the command", () => {
+    expect(inspectorEnv(["dev", "--host", "::"])).toEqual({});
+    expect(inspectorEnv(["dev", "--port", "x"])).toEqual({});
+    expect(inspectorEnv(["dev", "--port", "60000"])).toEqual({});
   });
 
-  it("leaves a command alone without a usable --port or with its own --inspector-port", () => {
-    expect(withInspectorPort(["run", "dev", "--ip", "::"])).toEqual(["run", "dev", "--ip", "::"]);
-    expect(withInspectorPort(["run", "dev", "--ip", "::", "--port", "x"])).toEqual([
-      "run",
-      "dev",
-      "--ip",
-      "::",
-      "--port",
-      "x",
-    ]);
-    const own = ["run", "dev", "--ip", "::", "--port", "8787", "--inspector-port", "9300"];
-    expect(withInspectorPort(own)).toEqual(own);
+  it("keeps the dev registry under .cloudflare/, which is gitignored", () => {
+    expect(devRegistryPath("/work/app-a")).toBe("/work/app-a/.cloudflare/dev-registry");
   });
 });
 

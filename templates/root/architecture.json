@@ -102,9 +102,13 @@
       "name": "web",
       "path": "apps/web",
       "trigger": "When a UI is needed.",
-@if cloudflare
+@if cloudflare !api|worker
       "deps": ["react", "react-dom", "vite", "@vitejs/plugin-react", "@tanstack/react-query", "@cloudflare/vite-plugin"]
-@else
+@endif
+@if cloudflare api|worker
+      "deps": ["react", "react-dom", "@vitejs/plugin-react", "@tanstack/react-query"]
+@endif
+@if node
       "deps": ["react", "react-dom", "vite", "@vitejs/plugin-react", "@tanstack/react-query"]
 @endif
     },

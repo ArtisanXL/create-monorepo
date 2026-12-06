@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { resolveBlocks } from "./blocks.ts";
 import { claudeBlockHash, hasBlock, upsertBlock } from "./claude-md.ts";
 import {
+  archSkippedFolders,
+  CLOUDFLARE_VERSIONS,
   COMPATIBILITY_DATE,
   contextOf,
   FULL_SELECTION,
@@ -53,6 +55,7 @@ export function fillTemplate(text: string, values: Values): string {
 }
 
 function toRange(pkg: string, version: string): string {
+  if (pkg in CLOUDFLARE_VERSIONS) return version;
   return `${pkg === "typescript" ? "~" : "^"}${version}`;
 }
 
@@ -86,6 +89,7 @@ export const CORE_TOKENS = [
   "__CLAUDE_SHA__",
   "__COMPATIBILITY_DATE__",
   "__HYPERDRIVE_BINDING__",
+  "__ARCH_SKIPPED__",
 ] as const;
 
 const FORMAT_FLAGS = [
@@ -114,6 +118,8 @@ export interface Gathered {
   /** Target paths that already exist (destinations, the adapter files). */
   existing: ReadonlySet<string>;
   existingClaudeMd: string | undefined;
+  /** Folders the generated arch check skips; the base set when absent. */
+  archSkipped?: readonly string[];
   /** Registry versions; only resolved when the adapter files or the catalog file are going to be written. */
   versions: Readonly<Record<string, string>> | undefined;
 }
@@ -175,8 +181,11 @@ export async function gather(
   let versions: Record<string, string> | undefined;
   if (needsCatalog(pm, existing)) {
     // `@types/node` follows the Node major, not the registry.
+    // The Cloudflare toolchain comes from the generator's table of exact versions (ADR-0008).
     const names = catalogPackagesOf(templates).filter((p) => p !== "@types/node");
-    const resolved = await Promise.all(names.map((p) => deps.resolveVersion(p)));
+    const resolved = await Promise.all(
+      names.map((p) => CLOUDFLARE_VERSIONS[p] ?? deps.resolveVersion(p)),
+    );
     versions = {};
     names.forEach((p, i) => {
       (versions as Record<string, string>)[p] = resolved[i] as string;
@@ -197,6 +206,7 @@ export async function gather(
     blockText,
     existing,
     existingClaudeMd,
+    archSkipped: archSkippedFolders(context),
     versions,
   };
 }
@@ -231,6 +241,12 @@ export function plan(g: Gathered): Plan {
     ["__CATALOG_FILE__", pm.catalogFile],
     ["__COMPATIBILITY_DATE__", COMPATIBILITY_DATE],
     ["__HYPERDRIVE_BINDING__", HYPERDRIVE_BINDING],
+    [
+      "__ARCH_SKIPPED__",
+      (g.archSkipped ?? ["node_modules", "dist", ".turbo"])
+        .map((n) => `e.name === "${n}"`)
+        .join(" || "),
+    ],
     ...(Object.entries(pm.tokens) as [string, string][]),
   ];
   const block = fillTemplate(g.blockText, baseValues);

@@ -122,7 +122,7 @@ jobs:
         working-directory: ${{ runner.temp }}/generated
         run: |
           for app in ${{ matrix.cloudflare-apps }}; do
-            (cd "apps/$app" && pnpm run build && pnpm exec wrangler deploy --dry-run)
+            (cd "apps/$app" && pnpm run build && pnpm run deploy:dry-run)
           done
       - name: Boot every Worker locally and call each
         if: matrix.runtime == 'cloudflare'
@@ -133,7 +133,7 @@ jobs:
           echo "DATABASE_URL=postgres://app:app@localhost:5432/app" > .env
           has() { case " $CF_APPS " in *" $1 "*) return 0;; esac; return 1; }
           if has api; then
-            node scripts/cloudflare-dev.mjs -- pnpm --filter ./apps/api dev --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/api-dev.log" 2>&1 &
+            node scripts/cloudflare-dev.mjs -- pnpm --filter ./apps/api dev --host 127.0.0.1 --port 8787 > "$RUNNER_TEMP/api-dev.log" 2>&1 &
           fi
           if has web; then
             # The dev wrapper is generated only with api or worker; standalone web has no bindings.
@@ -142,7 +142,7 @@ jobs:
             $wrap pnpm --filter ./apps/web dev --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/web-dev.log" 2>&1 &
           fi
           if has worker; then
-            node scripts/cloudflare-dev.mjs -- pnpm --filter ./apps/worker dev --ip 127.0.0.1 --port 8788 > "$RUNNER_TEMP/worker-dev.log" 2>&1 &
+            node scripts/cloudflare-dev.mjs -- pnpm --filter ./apps/worker dev --host 127.0.0.1 --port 8788 > "$RUNNER_TEMP/worker-dev.log" 2>&1 &
           fi
           fail() { cat "$RUNNER_TEMP"/*-dev.log; exit 1; }
           if has api; then
@@ -170,7 +170,7 @@ jobs:
             curl -fsS --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:5173/ > /dev/null || fail
           fi
           if has worker; then
-            # The scheduled endpoint answers once the Worker is up. The cron is the one in wrangler.jsonc.
+            # The scheduled endpoint answers once the Worker is up. The cron is the one in cloudflare.config.ts.
             ok=
             for i in $(seq 1 60); do
               if curl -fsS "http://127.0.0.1:8788/cdn-cgi/local/scheduled?cron=*/5+*+*+*+*"; then

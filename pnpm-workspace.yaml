@@ -2,3 +2,7 @@
 # scaffold templates (some contain @if lines), so pnpm -r (Dependabot runs it) must not scan them.
 packages:
   - "."
+
+# workerd (a dependency of cf) downloads its binary in a build script.
+allowBuilds:
+  workerd: true

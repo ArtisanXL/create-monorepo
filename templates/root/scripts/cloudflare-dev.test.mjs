@@ -3,8 +3,8 @@ import {
   devEnv,
   devRegistryPath,
   hyperdriveLocalEnvName,
+  inspectorEnv,
   inspectorPortFor,
-  withInspectorPort,
 } from "./cloudflare-dev.mjs";
 
 describe("cloudflare-dev", () => {
@@ -50,7 +50,7 @@ describe("cloudflare-dev", () => {
     );
   });
 
-  // wrangler and the Vite plugin each pick the first free inspector port from 9229 by probing, so
+  // The Vite plugin picks the first free inspector port from 9229 by probing, so
   // Workers started together probe the same port and the loser dies with "Address already in use".
   it("derives each Worker's inspector port from its own server port, so none are probed", () => {
     expect(inspectorPortFor(8787)).toBe(18787);
@@ -60,37 +60,20 @@ describe("cloudflare-dev", () => {
     expect(inspectorPortFor(Number.NaN)).toBeUndefined();
   });
 
-  it("adds the inspector port to a wrangler dev command that has a --port, in either spelling", () => {
-    const base = ["run", "--filter", "./apps/api", "dev", "--ip", "127.0.0.1"];
-    expect(withInspectorPort([...base, "--port", "8787"])).toEqual([
-      ...base,
-      "--port",
-      "8787",
-      "--inspector-port",
-      "18787",
-    ]);
-    expect(withInspectorPort([...base, "--port=8788"]).slice(-2)).toEqual([
-      "--inspector-port",
-      "18788",
-    ]);
+  it("hands the inspector port to the Vite config through the environment, in either --port spelling", () => {
+    expect(inspectorEnv(["dev", "--host", "127.0.0.1", "--port", "8787"])).toEqual({
+      CLOUDFLARE_INSPECTOR_PORT: "18787",
+    });
+    expect(inspectorEnv(["dev", "--port=8788"])).toEqual({ CLOUDFLARE_INSPECTOR_PORT: "18788" });
   });
 
-  it("leaves vite alone, which rejects unknown options (the web config reads the env instead)", () => {
-    const vite = ["run", "--filter", "./apps/web", "dev", "--host", "127.0.0.1", "--port", "5173"];
-    expect(withInspectorPort([...vite, "--strictPort"])).toEqual([...vite, "--strictPort"]);
+  it("sets nothing without a usable --port, and never adds a flag to the command", () => {
+    expect(inspectorEnv(["dev", "--host", "::"])).toEqual({});
+    expect(inspectorEnv(["dev", "--port", "x"])).toEqual({});
+    expect(inspectorEnv(["dev", "--port", "60000"])).toEqual({});
   });
 
-  it("leaves a command alone without a usable --port or with its own --inspector-port", () => {
-    expect(withInspectorPort(["run", "dev", "--ip", "::"])).toEqual(["run", "dev", "--ip", "::"]);
-    expect(withInspectorPort(["run", "dev", "--ip", "::", "--port", "x"])).toEqual([
-      "run",
-      "dev",
-      "--ip",
-      "::",
-      "--port",
-      "x",
-    ]);
-    const own = ["run", "dev", "--ip", "::", "--port", "8787", "--inspector-port", "9300"];
-    expect(withInspectorPort(own)).toEqual(own);
+  it("keeps the dev registry under .cloudflare/, which is gitignored", () => {
+    expect(devRegistryPath("/work/app-a")).toBe("/work/app-a/.cloudflare/dev-registry");
   });
 });
