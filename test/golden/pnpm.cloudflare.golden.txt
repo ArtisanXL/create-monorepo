@@ -179,6 +179,27 @@ pnpm -s lint
 # /.claude/                 OWNER
 # /.github/                 OWNER
 
+=== .github/dependabot.yml (864 bytes) ===
+# Dependabot version updates. The Cloudflare toolchain (cf, the Vite plugin, the Vitest plugin) is
+# pinned as a set in the workspace catalog: the versions share one `miniflare`, one
+# `workerd` and one `@cloudflare/config`. The group below makes a bump touch all of
+# them in one pull request, so the set is never split. Check that the lockfile still holds one copy
+# of each before merging.
+version: 2
+updates:
+  - package-ecosystem: npm # also covers the lockfile and the catalog
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cloudflare:
+        # `miniflare`, `workerd` and `@cloudflare/config` are transitive and move with these.
+        # `vite` and `vitest` are left out: other tooling depends on them, and they are not part
+        # of the set that shares one copy.
+        patterns:
+          - "cf"
+          - "@cloudflare/*"
+
 === .github/workflows/ci.yml (542 bytes) ===
 name: CI
 on:
@@ -283,7 +304,7 @@ export default defineConfig({
   },
 });
 
-=== apps/api/package.json (641 bytes) ===
+=== apps/api/package.json (686 bytes) ===
 {
   "name": "@acme/api",
   "version": "0.0.0",
@@ -307,45 +328,52 @@ export default defineConfig({
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "catalog:",
+    "@cloudflare/vitest-plugin": "catalog:",
     "cf": "catalog:",
     "vite": "catalog:"
   }
 }
 
-=== apps/api/src/app.test.ts (1627 bytes) ===
-import type { Db } from "@acme/db";
-import { describe, expect, it } from "vitest";
-import { createApp } from "./app.ts";
+=== apps/api/src/app.test.ts (1902 bytes) ===
+import { exports } from "cloudflare:workers";
+import { ping } from "@acme/db";
+import { describe, expect, it, vi } from "vitest";
 
-const downDb = {
-  execute: () => Promise.reject(new Error("no connection")),
-} as unknown as Db;
+// The entry builds a real client from the Hyperdrive string, but no test may depend on a TCP
+// connect (a sandbox can drop packets instead of refusing them), so the ping is replaced.
+vi.mock("@acme/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@acme/db")>()),
+  ping: vi.fn(),
+}));
+
+const post = (body: unknown) =>
+  exports.default.fetch("http://api.test/api/format-price", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 
 describe("api", () => {
-  const app = createApp({ db: downDb });
+  it("reports ok when the DB answers", async () => {
+    vi.mocked(ping).mockResolvedValueOnce(undefined as never);
+    const res = await exports.default.fetch("http://api.test/api/health");
+    expect(await res.json()).toEqual({ status: "ok", db: "up" });
+  });
 
   it("reports degraded when the DB is unreachable", async () => {
-    const res = await app.request("/api/health");
+    vi.mocked(ping).mockRejectedValueOnce(new Error("no connection"));
+    const res = await exports.default.fetch("http://api.test/api/health");
     expect(await res.json()).toEqual({ status: "degraded", db: "down" });
   });
 
   it("formats a price", async () => {
-    const res = await app.request("/api/format-price", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ amount: "123456", currency: "USD", locale: "en-US" }),
-    });
+    const res = await post({ amount: "123456", currency: "USD", locale: "en-US" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ formatted: "$1,234.56" });
   });
 
   it("rejects invalid input via the contracts schema", async () => {
-    const res = await app.request("/api/format-price", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ amount: "12.5", currency: "USD" }),
-    });
-    expect(res.status).toBe(400);
+    expect((await post({ amount: "12.5", currency: "USD" })).status).toBe(400);
   });
 
   it("answers 400, not 500, for a malformed currency or locale", async () => {
@@ -353,12 +381,7 @@ describe("api", () => {
       { amount: "1", currency: "US1" },
       { amount: "1", currency: "USD", locale: "not a locale" },
     ]) {
-      const res = await app.request("/api/format-price", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      expect(res.status).toBe(400);
+      expect((await post(body)).status).toBe(400);
     }
   });
 });
@@ -419,13 +442,14 @@ export const loadEnv = (source: object): Env => Env.parse(source);
 // The web app uses this type only via `import type` (hc<AppType>).
 export type { AppType } from "./app.ts";
 
-=== apps/api/tsconfig.json (113 bytes) ===
+=== apps/api/tsconfig.json (192 bytes) ===
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node", "@cloudflare/vitest-plugin/types"] },
   "include": ["src", "*.config.ts", ".cloudflare/types/index.d.ts"]
 }
 
-=== apps/api/vite.config.ts (671 bytes) ===
+=== apps/api/vite.config.ts (499 bytes) ===
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 
@@ -435,9 +459,20 @@ import { defineConfig } from "vite";
 const inspectorPort = Number(process.env.CLOUDFLARE_INSPECTOR_PORT) || 9230;
 
 export default defineConfig({
-  // Vitest loads this file too; its tests run on Node, and the plugin would start a dev server that
-  // needs the Hyperdrive connection string.
-  plugins: process.env.VITEST ? [] : [cloudflare({ inspectorPort })],
+  plugins: [cloudflare({ inspectorPort })],
+});
+
+=== apps/api/vitest.config.ts (482 bytes) ===
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+
+// workerd needs a Hyperdrive connection string to start. Tests never reach a database, so a
+// placeholder is enough; a value already set (by scripts/cloudflare-dev.mjs) wins.
+process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE ??=
+  "postgres://test:test@127.0.0.1:1/test";
+
+export default defineConfig({
+  plugins: [cloudflareTest({ config: true })],
 });
 
 === apps/web/cloudflare.config.ts (559 bytes) ===
@@ -616,7 +651,7 @@ export default defineConfig({
   },
 });
 
-=== apps/worker/package.json (543 bytes) ===
+=== apps/worker/package.json (588 bytes) ===
 {
   "name": "@acme/worker",
   "version": "0.0.0",
@@ -637,10 +672,80 @@ export default defineConfig({
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "catalog:",
+    "@cloudflare/vitest-plugin": "catalog:",
     "cf": "catalog:",
     "vite": "catalog:"
   }
 }
+
+=== apps/worker/src/cloudflare.test.ts (2602 bytes) ===
+import {
+  createExecutionContext,
+  createMessageBatch,
+  createScheduledController,
+  getQueueResult,
+} from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import worker from "./cloudflare.ts";
+import type { JobMessage } from "./env.ts";
+import { healthcheck } from "./jobs/healthcheck.ts";
+
+const message = (id: string, job: string) => ({
+  id,
+  timestamp: 0,
+  attempts: 1,
+  body: { job } satisfies JobMessage,
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("scheduled()", () => {
+  it("enqueues one message for each job whose cron fired", async () => {
+    const send = vi.spyOn(env.JOBS, "sendBatch").mockResolvedValue(undefined);
+    await worker.scheduled(createScheduledController({ cron: "*/5 * * * *" }), env);
+    expect(send).toHaveBeenCalledWith([{ body: { job: "healthcheck" } }]);
+  });
+
+  it("enqueues nothing for a cron no job has", async () => {
+    const send = vi.spyOn(env.JOBS, "sendBatch").mockResolvedValue(undefined);
+    await worker.scheduled(createScheduledController({ cron: "0 0 1 1 *" }), env);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("queue()", () => {
+  it("acks a message whose job runs", async () => {
+    vi.spyOn(healthcheck, "handle").mockResolvedValue(undefined);
+    const batch = createMessageBatch("jobs", [message("m1", "healthcheck")]);
+    const ctx = createExecutionContext();
+    await worker.queue(batch, env, ctx);
+    const result = await getQueueResult(batch, ctx);
+    expect(result.explicitAcks).toEqual(["m1"]);
+    expect(result.retryMessages).toEqual([]);
+  });
+
+  it("retries a message whose job throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(healthcheck, "handle").mockRejectedValue(new Error("boom"));
+    const batch = createMessageBatch("jobs", [message("m1", "healthcheck")]);
+    const ctx = createExecutionContext();
+    await worker.queue(batch, env, ctx);
+    const result = await getQueueResult(batch, ctx);
+    expect(result.retryMessages).toEqual([{ msgId: "m1" }]);
+    expect(result.explicitAcks).toEqual([]);
+  });
+
+  it("acks, and does not retry, a message for an unknown job", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const batch = createMessageBatch("jobs", [message("m1", "no-such-job")]);
+    const ctx = createExecutionContext();
+    await worker.queue(batch, env, ctx);
+    const result = await getQueueResult(batch, ctx);
+    expect(result.explicitAcks).toEqual(["m1"]);
+    expect(result.retryMessages).toEqual([]);
+  });
+});
 
 === apps/worker/src/cloudflare.ts (1348 bytes) ===
 import { createDb } from "@acme/db";
@@ -723,13 +828,14 @@ import { healthcheck } from "./healthcheck.ts";
 /** Each job: queue name + optional cron + handler. Handlers only call core. */
 export const jobs = [healthcheck];
 
-=== apps/worker/tsconfig.json (113 bytes) ===
+=== apps/worker/tsconfig.json (192 bytes) ===
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node", "@cloudflare/vitest-plugin/types"] },
   "include": ["src", "*.config.ts", ".cloudflare/types/index.d.ts"]
 }
 
-=== apps/worker/vite.config.ts (671 bytes) ===
+=== apps/worker/vite.config.ts (499 bytes) ===
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 
@@ -739,9 +845,20 @@ import { defineConfig } from "vite";
 const inspectorPort = Number(process.env.CLOUDFLARE_INSPECTOR_PORT) || 9231;
 
 export default defineConfig({
-  // Vitest loads this file too; its tests run on Node, and the plugin would start a dev server that
-  // needs the Hyperdrive connection string.
-  plugins: process.env.VITEST ? [] : [cloudflare({ inspectorPort })],
+  plugins: [cloudflare({ inspectorPort })],
+});
+
+=== apps/worker/vitest.config.ts (482 bytes) ===
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+
+// workerd needs a Hyperdrive connection string to start. Tests never reach a database, so a
+// placeholder is enough; a value already set (by scripts/cloudflare-dev.mjs) wins.
+process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE ??=
+  "postgres://test:test@127.0.0.1:1/test";
+
+export default defineConfig({
+  plugins: [cloudflareTest({ config: true })],
 });
 
 === architecture.json (4368 bytes) ===
@@ -984,7 +1101,7 @@ Sharing one database or fixed ports between them causes collisions.
 ## Consequences
 Worktrees removed outside Paseo leave databases behind; `pnpm worktree:gc --yes` drops them.
 
-=== docs/adr/0005-runtime-cloudflare-workers.md (2371 bytes) ===
+=== docs/adr/0005-runtime-cloudflare-workers.md (2630 bytes) ===
 # 0005. Runtime: Cloudflare Workers
 
 - Status: accepted
@@ -1012,8 +1129,11 @@ from bindings; it holds no long-running process.
 - **Toolchain:** `cf` and Vite. `dev`, `build`, `deploy` and `deploy:dry-run` of each App run `cf`;
   the `cloudflare.config.ts` of an App holds its bindings and triggers, and `vite.config.ts` its
   build. Local state and build output live in the gitignored `.cloudflare/` of each App.
-- **Tests:** one root Vitest config on Node. Workers types come from `cf workers types`; the file
-  (`.cloudflare/types/index.d.ts`) is generated before typecheck and gitignored.
+- **Tests:** the root Vitest config collects every project. `apps/api` and `apps/worker` have a
+  `vitest.config.ts` with `@cloudflare/vitest-plugin`, so their tests run in workerd against the
+  entry and its bindings (`queue()` and `scheduled()` included); packages, `web` and `scripts` stay
+  on Node. Workers types come from `cf workers types`; the file (`.cloudflare/types/index.d.ts`)
+  is generated before typecheck and gitignored.
 
 ## Deploying
 - **Agents never deploy.** The guard hook blocks the `deploy` script and mutating Wrangler commands
@@ -1361,7 +1481,7 @@ export function format(m: Money, locale: string): string {
   }
 }
 
-=== pnpm-workspace.yaml (752 bytes) ===
+=== pnpm-workspace.yaml (792 bytes) ===
 packages:
   - "apps/*"
   - "packages/*"
@@ -1371,6 +1491,7 @@ catalogMode: strict
 catalog:
   "@biomejs/biome": "^1.2.3"
   "@cloudflare/vite-plugin": "2.0.0-rc.7"
+  "@cloudflare/vitest-plugin": "1.10.1"
   "@hono/zod-validator": "^1.2.3"
   "@tanstack/react-query": "^1.2.3"
   "@types/node": "^24"

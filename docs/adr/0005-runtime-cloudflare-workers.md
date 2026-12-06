@@ -47,11 +47,10 @@ loop.
   and a `compatibility_date` that is a constant in the generator, bumped per release. It is not
   the scaffold date, which keeps goldens deterministic and avoids dates newer than the installed
   workerd.
-- **Tests:** one root Vitest config on Node, as today. `@cloudflare/vitest-pool-workers` is
-  Deferred. Workers runtime types come from `wrangler types`. That file is generated before
+- **Tests:** the root Vitest config collects every project. `apps/api` and `apps/worker` run in
+  workerd through `@cloudflare/vitest-plugin`; packages, `web` and `scripts` stay on Node
+  (ADR-0008). Workers runtime types come from `cf workers types`. That file is generated before
   typecheck, gitignored and kept out of goldens, because its header carries the workerd version.
-  `nodejs_compat` still needs `@types/node`, so Node-only APIs are caught by the e2e
-  dry-run/boot, not by typecheck.
 - **Deploy:** generated repos get `wrangler.jsonc`, `dev`/`build`/`deploy` scripts and
   `.dev.vars.example`. Generated CI runs only `wrangler deploy --dry-run`. Deploying, creating
   queues and Hyperdrive configs, and putting secrets are left to humans. The guard hook blocks

@@ -73,6 +73,7 @@ export const COMPATIBILITY_DATE = "2026-11-01";
 export const CLOUDFLARE_VERSIONS: Readonly<Record<string, string>> = {
   cf: "1.0.0-rc.7",
   "@cloudflare/vite-plugin": "2.0.0-rc.7",
+  "@cloudflare/vitest-plugin": "1.10.1",
 };
 
 /** The pinned version of a Cloudflare toolchain package, `undefined` for any other package. */
@@ -171,7 +172,10 @@ export const RUNTIME_OWNED_FILES: Readonly<Record<string, Runtime>> = {
   "apps/web/cloudflare.config.ts": "cloudflare",
   "apps/web/src/worker.ts": "cloudflare",
   "apps/api/.dev.vars.example": "cloudflare",
+  "apps/api/vitest.config.ts": "cloudflare",
   "apps/worker/cloudflare.config.ts": "cloudflare",
+  "apps/worker/vitest.config.ts": "cloudflare",
+  "apps/worker/src/cloudflare.test.ts": "cloudflare",
   "apps/worker/vite.config.ts": "cloudflare",
   "apps/worker/src/cloudflare.ts": "cloudflare",
   "apps/worker/src/worker.ts": "node",
@@ -182,6 +186,7 @@ export const RUNTIME_OWNED_FILES: Readonly<Record<string, Runtime>> = {
   "scripts/cloudflare-dev.mjs": "cloudflare",
   "scripts/cloudflare-dev.test.mjs": "cloudflare",
   "docs/adr/0005-runtime-cloudflare-workers.md": "cloudflare",
+  ".github/dependabot.yml": "cloudflare",
 };
 
 /**
@@ -194,7 +199,10 @@ export const JOB_QUEUE_ADR: Readonly<Record<Runtime, string>> = {
 };
 
 /** Runtime-owned docs that describe the Apps, so they are not written without any App. */
-const NEEDS_AN_APP: ReadonlySet<string> = new Set(["docs/adr/0005-runtime-cloudflare-workers.md"]);
+const NEEDS_AN_APP: ReadonlySet<string> = new Set([
+  "docs/adr/0005-runtime-cloudflare-workers.md",
+  ".github/dependabot.yml",
+]);
 
 export const isGenerated = (
   dest: string,
