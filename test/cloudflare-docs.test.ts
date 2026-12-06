@@ -147,7 +147,7 @@ describe("no Wrangler left in a generated cloudflare repo", () => {
       });
     }
     // The guard blocks mutating Wrangler commands on purpose; nothing else mentions it.
-    expect(hits.map((h) => h.split(":")[0])).toEqual([ADR, ADR]);
+    expect(new Set(hits.map((h) => h.split(":")[0]))).toEqual(new Set([ADR]));
     const guard =
       (await repo.read(ADR)).match(/\*\*Agents never deploy\.\*\*[\s\S]*?\n- /)?.[0] ?? "";
     for (const hit of hits) expect(guard, hit).toContain(hit.split(": ").slice(1).join(": "));

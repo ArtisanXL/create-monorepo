@@ -68,6 +68,8 @@ build for Workers, and `@cloudflare/vitest-plugin`. `web` already runs on `@clou
   they go stable.
 - Goldens, the bindings test, the guard tests, CI's e2e job and the generated ADR-0004 and ADR-0005
   texts change with this decision.
+- The `cf` guard rules described above are deferred to a follow-up (#78). Until it lands the guard
+  blocks only Wrangler commands and the `deploy` script, and the generated ADR-0005 says so.
 - The three facts left open were confirmed by running `cf` 1.0.0-rc.7 on a generated repo (see
   Confirmed facts).
 
